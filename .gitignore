@@ -3,6 +3,7 @@
 !/wireless/updater.bin
 *.fpup
 backups/
+private/
 secrets.yaml
 .esphome/
 
