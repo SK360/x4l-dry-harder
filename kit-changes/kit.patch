@@ -1,0 +1,267 @@
+diff --git a/dev/harness.py b/dev/harness.py
+index fcff331..21d69c7 100644
+--- a/dev/harness.py
++++ b/dev/harness.py
+@@ -12,7 +12,17 @@ class Board:
+         self.heatL = self.heatR = heat
+         d.sensL.temp_c, d.sensR.temp_c, d.sensL.rh, d.sensR.rh = tL, tR, rhL, rhR
+         d.on_ms = [self._adc] + list(getattr(self, 'extra', []))
++    fine = False                 # True: heater readings in 0.1 C steps like the real dryer (else whole degrees)
+     def _code(self, t):
++        if self.fine:
++            if not hasattr(self, '_fine_tab'):
++                import bisect
++                pts = sorted({ntc.temp_from_r(self.tbl, 4700 * a // (4096 - a)): a for a in range(1, 4095)}.items())
++                self._fine_tab = ([p[0] for p in pts if p[0] != -0x8000], [p[1] for p in pts if p[0] != -0x8000])
++                self._bisect = bisect.bisect_left
++            ts, ads = self._fine_tab
++            i = min(max(self._bisect(ts, t * 10), 1), len(ts) - 1)
++            return ads[i] if abs(ts[i] - t * 10) <= abs(ts[i - 1] - t * 10) else ads[i - 1]
+         k = round(t)
+         if k not in self.codes: self.codes[k] = ntc.adc_for_temp(self.tbl, k)
+         return self.codes[k]
+diff --git a/dev/verify_asm.py b/dev/verify_asm.py
+index 189a2d4..de81218 100644
+--- a/dev/verify_asm.py
++++ b/dev/verify_asm.py
+@@ -21,7 +21,7 @@ def check(asm=None, base=None):
+     errs = []
+     for src, i in zip(insns, dis):
+         m = src.split()[0]
+-        if not (m.startswith('b') or m.startswith('cb')) or m in ('bic', 'bics', 'bx'): continue
++        if not (m.startswith('b') or m.startswith('cb')) or m in ('bic', 'bics', 'bx', 'blx'): continue
+         op = src.split(None, 1)[1].split(',')[-1].strip()
+         want = int(op[1:], 16) if op.startswith('#') else addr[op]
+         got = int(i.op_str.split('#')[-1], 16)
+diff --git a/tools/check_backup.py b/tools/check_backup.py
+index 319c838..53d834c 100644
+--- a/tools/check_backup.py
++++ b/tools/check_backup.py
+@@ -32,6 +32,7 @@ import percal  # noqa: E402
+ import aotimer  # noqa: E402
+ import oscal  # noqa: E402
+ import setmax  # noqa: E402
++import dry_harder  # noqa: E402
+ from ui import GREEN, YEL, RED, RST  # noqa: E402
+ 
+ SIZE = 128 * 1024
+@@ -167,7 +168,8 @@ def build_mod_from(data):
+     """Any recognized dump (factory, or modded by any kit/the original mod) ->
+     (status-relevant flag, this kit's MY_MOD image), or None if not recognized."""
+     buf = bytearray(data)
+-    changed = normalize(buf)
++    undone = dry_harder.undo_dry_harder(buf)
++    changed = normalize(buf) or undone
+     if code_sha(bytes(buf)) != FACTORY_CODE_SHA:
+         return None
+     factory = bytes(buf)
+@@ -198,7 +200,7 @@ def main():
+                 print("  (Found this kit's per-chamber calibration on the dryer.)")
+             if aotimer.is_patched(data):
+                 print("  (Found the Always On timer on the dryer.)")
+-            if oscal.is_patched(data):
++            if oscal.is_patched(dry_harder.without_dry_harder(data)):
+                 pts = oscal.read_points(data[oscal.REC_OFF:oscal.REC_OFF + oscal.REC_PAGE])
+                 n = (len(pts[0]), len(pts[1])) if pts else (0, 0)
+                 print(f"  (Found the on-screen calibration build: {n[0]} left / {n[1]} right points.)")
+diff --git a/tools/dry_harder.py b/tools/dry_harder.py
+new file mode 100644
+index 0000000..e37a03b
+--- /dev/null
++++ b/tools/dry_harder.py
+@@ -0,0 +1,37 @@
++# Faux Pi - Copyright (c) 2026 OzarkVigilanceCommittee - MIT license (see LICENSE.txt)
++"""Recognize images built by X4L: Dry Harder (status output, serial commands, heater limit, updater).
++
++They replace some of the on-screen calibration's own hooks, so oscal.is_patched() alone doesn't
++see that build underneath. Use these on copies in memory: undoing also blanks the learned lines."""
++
++# File offset -> bytes of the kit's on-screen calibration build, before our changes
++OUR_SITES = {
++    0x0D88: "03490246", 0x0E1C: "03490246",   # heater output, left / right
++    0x4602: "c3a0",                           # pointer to the boot line
++    0x4726: "fff793fc", 0x4752: "02f0d9fd",   # 1 s and 100 ms ticks
++    0x4DE4: "002804bf", 0x5B94: "2de9f04f",   # settings save, key scan
++    0x76D8: "fbf749bc",                       # end of the kit's screen hook
++}
++BOOT_LINE = b"Nov 14 2025\0Software version: V%d.%d.%d, Date:%s\r\n\0"
++OUR_SPACE = ((0x7C00, 0x7D80), (0x8000, 0x1DDD0), (0x1DDF4, 0x1F000))
++
++
++def undo_dry_harder(buf):
++    """Take our changes off a bytearray, in place. True if there were any."""
++    if bytes(buf[0x4726:0x472A]).hex() == OUR_SITES[0x4726]:
++        return False
++    for off, original in OUR_SITES.items():
++        original = bytes.fromhex(original)
++        buf[off:off + len(original)] = original
++    buf[0x4904:0x4904 + len(BOOT_LINE)] = BOOT_LINE
++    buf[0x0004:0x0008] = bytes.fromhex("41020008")      # factory start address
++    for a, e in OUR_SPACE:
++        buf[a:e] = b"\xff" * (e - a)
++    return True
++
++
++def without_dry_harder(data):
++    """A copy of an image with our changes taken off."""
++    buf = bytearray(data)
++    undo_dry_harder(buf)
++    return buf
+diff --git a/tools/fauxpi.py b/tools/fauxpi.py
+index 40ef723..ddc4464 100644
+--- a/tools/fauxpi.py
++++ b/tools/fauxpi.py
+@@ -43,6 +43,11 @@ NO_PROBE = 4
+ SENSOR_C_ADDR = 0x0A94            # float32: T = raw * 200 / 2^20 - CAL; factory 50.0
+ SENSOR_C_FACTORY = 50.0
+ OFFSET_LIMIT = 30.0          # the kit's step 4 limits this further (-30..+11)
++LEARN_OFF, LEARN_PAGE = 0x1E800, 0x800   # learned heater lines ("+hl4" builds)
++LEARN_MAGIC = b"5HLL"
++LEARN_TAG = b"+hl4"              # in the boot line of every build that keeps lines in that page
++SET_OFF, SET_PAGE = 0x1F800, 0x800   # the dryer's own settings: 12 bytes + CRC-32
++FACTORY_MAXC = 75            # factory firmware's maximum temperature (C)
+ UID_BLOCK = 0x1FFFF7E0       # flash size (KB), SRAM size, reserved, 96-bit unique ID
+ 
+ 
+@@ -227,27 +232,119 @@ def with_calibration(buf, offset):
+     return buf
+ 
+ 
+-def keep_onscreen_points(buf):
+-    """For an on-screen-calibration image: carry over the points already saved on the
+-    dryer (flash page 0x0801F000), so re-flashing doesn't lose them - but only while the
+-    starting values stay the same. Each point is a correction on top of the starting
+-    values, so with new starting values (for example your own from step 7) the old
+-    points would stack on the new values: then they're cleared."""
+-    import oscal  # noqa: E402
+-    if not oscal.is_patched(buf):
++def firmware_crc(data):
++    """The firmware's own CRC-32: 0x04C11DB7, MSB first, no final XOR."""
++    crc = 0xFFFFFFFF
++    for x in data:
++        crc ^= x << 24
++        for _ in range(8):
++            crc = ((crc << 1) ^ 0x04C11DB7 if crc & 0x80000000 else crc << 1) & 0xFFFFFFFF
++    return crc
++
++
++def learned_record(page):
++    """(left, right) learned lines (0.1 C) and (left, right) status in a learned-limit page, or None."""
++    if page[:4] != LEARN_MAGIC:
++        return None
++    if firmware_crc(page[:16]) != struct.unpack("<I", bytes(page[16:20]))[0]:
++        return None
++    return struct.unpack("<hh", bytes(page[4:8])), (page[12], page[13])
++
++
++def keep_learned_lines(buf, current):
++    """Carry the dryer's learned heater lines (flash page 0x0801E800) over to a learned-limit image,
++    unless the image brings its own."""
++    end = LEARN_OFF + LEARN_PAGE
++    rec = learned_record(current[LEARN_OFF:end])
++    if not rec:
+         return buf
++    lines = " / ".join(f"{side} {v / 10:.1f} C" if v else f"{side} none" for side, v in zip(("left", "right"), rec[0]))
++    if LEARN_TAG not in bytes(buf):
++        say(f"  This image has no learned heater limit: the dryer's learned lines ({lines}) will be ERASED.", YEL)
++    elif bytes(buf[LEARN_OFF:end]) != b"\xff" * LEARN_PAGE:
++        say(f"  This image brings its own learned lines; the dryer's ({lines}) will be REPLACED.", YEL)
++    else:
++        buf[LEARN_OFF:end] = current[LEARN_OFF:end]
++        say(f"  Keeping the dryer's learned heater lines: {lines}.", GREEN)
++    return buf
++
++
++def image_max(buf):
++    """Maximum (C) of an image with this kit's raised limit, else None (factory, or can't tell)."""
++    import setmax  # noqa: E402
++    maxc = setmax.current_max(buf)
++    if maxc in setmax.known_values()[0] and all(buf[o] == setmax.f_limit(maxc) for o in setmax.F_SITES):
++        return maxc
++    return None
++
++
++def keep_settings(buf, current, maxc):
++    """Carry the dryer's settings (flash page 0x0801F800) over, unless this image can't use them.
++    A built image's own page only holds the old settings from the backup it was made from."""
++    import setmax  # noqa: E402
++    page = current[SET_OFF:SET_OFF + SET_PAGE]
++    if firmware_crc(page[:12]) != struct.unpack("<I", page[12:16])[0]:
++        say("  No valid settings saved on the dryer: using the ones in the image.", YEL)
++        return buf
++    unit, limit = ("F", setmax.f_limit(maxc)) if page[0] == 1 else ("C", maxc)
++    temp = max(page[3], page[8])                # left / right set temperature
++    if temp > limit:
++        say(f"  NOT keeping the dryer's settings: {temp} {unit} is above this image's {limit} {unit} maximum.", YEL)
++    else:
++        buf[SET_OFF:SET_OFF + SET_PAGE] = page
++        say(f"  Keeping the dryer's settings (left {page[3]} {unit}, right {page[8]} {unit}).", GREEN)
++    return buf
++
++
++def read_current(what="calibration"):
+     dump = temp_file("current")
+     try:
+-        say("  Reading what's on the dryer now, to check its on-screen points...", YEL)
++        say(f"  Reading what's on the dryer now, to keep its {what}...", YEL)
+         fresh(dump)
+         finish(session([savemem(MCU_FLASH_START, MCU_FLASH_BYTES, dump)],
+                        lambda: has_size(dump, MCU_FLASH_BYTES), "read current firmware"),
+                "  [X] Couldn't read the dryer. Check the wires and run this step again.")
+-        current = open(dump, "rb").read()
++        return open(dump, "rb").read()
+     finally:
+         fresh(dump)
++
++
++def is_onscreen(buf):
++    """True for an on-screen calibration build, also with X4L: Dry Harder on top."""
++    import dry_harder  # noqa: E402
++    import oscal  # noqa: E402
++    return oscal.is_patched(dry_harder.without_dry_harder(buf))
++
++
++def keep_dryer_data(buf, settings=True):
++    """Keep what's on the dryer: on-screen calibration points, learned heater lines and settings."""
++    import oscal  # noqa: E402
++    import setmax  # noqa: E402
++    onscreen = is_onscreen(buf)
++    learns = onscreen or LEARN_TAG in bytes(buf)
++    maxc = image_max(buf) if settings else None
++    if settings and maxc is None and setmax.current_max(buf) != FACTORY_MAXC:
++        say("  NOT keeping the dryer's settings: can't tell this image's maximum temperature.", YEL)
++    if not learns and maxc is None:
++        return buf          # nothing to carry over (e.g. restoring the factory firmware)
++    current = read_current("calibration" if learns else "settings")
++    if onscreen:
++        buf = keep_onscreen_points(buf, current)
++    buf = keep_learned_lines(buf, current)      # also warns when this image would erase them
++    if maxc is not None:
++        buf = keep_settings(buf, current, maxc)
++    return buf
++
++
++def keep_onscreen_points(buf, current):
++    """For an on-screen-calibration image: carry over the points already saved on the
++    dryer (flash page 0x0801F000), so re-flashing doesn't lose them - but only while the
++    starting values stay the same. Each point is a correction on top of the starting
++    values, so with new starting values (for example your own from step 7) the old
++    points would stack on the new values: then they're cleared."""
++    import oscal  # noqa: E402
+     page = current[oscal.REC_OFF:oscal.REC_OFF + oscal.REC_PAGE]
+-    pts = oscal.read_points(page) if oscal.is_patched(current) else None
++    pts = oscal.read_points(page) if is_onscreen(current) else None
+     new_base = oscal.base_values(buf)
+     if pts:
+         n = f"{len(pts[0])} left / {len(pts[1])} right"
+@@ -268,7 +365,9 @@ def keep_onscreen_points(buf):
+ 
+ 
+ def cmd_write(args):
+-    image = bytes(keep_onscreen_points(with_calibration(load_image(args.image), args.calibrate)))
++    restore = os.path.basename(args.image).lower() == "my_factory_backup.bin"   # byte-exact settings
++    image = bytes(keep_dryer_data(with_calibration(load_image(args.image), args.calibrate),
++                                  settings=not restore))
+     say("")
+     say("  =====================================================================", RED)
+     say("   ABOUT TO OVERWRITE THE DRYER'S FIRMWARE", RED + BOLD)

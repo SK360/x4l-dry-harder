@@ -1,0 +1,967 @@
+external_components:
+  - source:
+      type: local
+      path: components
+
+# X4L: Dry Harder - an ESP32-C3 (Seeed XIAO ESP32C3) on the dryer's J26 serial header. Monitoring + control.
+#
+# Wiring: J26 TX -> 1 kOhm -> D7 (GPIO20).   J26 RX <- 1 kOhm <- D6 (GPIO21).   J26 GND -> GND.
+#
+# Needs the dryer firmware with the status output (firmware/dryer_status.py) for the numbers,
+# and the command patch (firmware/dryer_control.py) for the controls. Without the command patch the
+# controls do nothing and "Last command" says "No reply from the dryer".
+#
+# Commands to the dryer:  !<L|R><T|H|A|M|S|C|O|K|I|D|W><number>*<XOR checksum, 2 hex>\n
+# Replies:                FPR <L|R><cmd><number> <OK|BUSY|RANGE|CAP|LIMIT|FAIL|CMD> <value>
+# Extra status:           FPX mat=<L>,<R> tset=<L>,<R> unit=<0|1> [hl=<L>,<R> [ht=<O>,<K>,<I>,<D>,<W> hc=<L>,<R>]]
+#                          (every 2 s)
+# Learned limit (dryer firmware "+hl4"), after FPX every 2 s:
+#                         FPL lim=<L>,<R> line=<L>,<R> trips=<L>,<R> st=<L>,<R> res=<L>,<R>
+#                         lim = heater limit in force now (aim offset above the heater target it holds),
+#                         line = learned cutoff line at 100 C air (0.1 C; 0 = none), trips = cutoff trips
+#                         the dryer counted, st = calibration status (0 not calibrated, 1 learning,
+#                         2 learned / not checked, 3 checking, 4 verified, 5 no limit needed, 6 failed),
+#                         res = last result (1 done, 2 no limit needed, 3 no result, 4 pass,
+#                         5 check again, 6 failed after 3 checks)
+# On a trip:              FPT <L|R> trip=<n> peak=<0.1 C> air=<0.1 C> line=<0.1 C> was=<0.1 C> mode=<0 normal
+#                         run, 1 learning run, 2 checking run>   (only calibration runs change the line)
+# After saving to flash:  FPT saved=<0 ok> line=<L>,<R> trips=<L>,<R> st=<L>,<R>
+# Y1 starts a learning run, Y2 a checking run (each sets 100 C and starts the chamber; BUSY if it is
+# running; Y2 needs a line (NOLINE) and the air under 40 C (WARM)), Y0 cancels one. Ordinary starts never
+# check. Also from the panel: hold UP+DOWN until CAL blinks, SET three times, UP/DOWN to LEArn / CHEc /
+# CLEAr, SET.
+# Z<n> sets a learned line as verified (95-135 C at 100 C air), Z0 clears it, its trips and its status.
+#
+# Heater limit (dryer firmware "+hl"): C sets a chamber's heater ceiling in C (0 = none, 95-135),
+# so its heater stays just under the point where its thermal cutoff opens. The dryer keeps it in
+# RAM; this config remembers it and sends it again whenever the dryer reports a different value
+# (e.g. after a power cut). Cutoff trips are detected from the status lines: power on, but the
+# heater temperature falling more than 2.5 C in 6 s after 20 s of power; each is counted and noted.
+# (The auto-tune that moved the limit after trips was removed on 11 Dec 2026: it fought the heater
+# targets, and the cutoff points are now known.)
+#
+# Everyday setting: "Left/Right heater target", the temperature each heater is held at. It sets the
+# limit to target + aim offset; the limits and everything below live in the config section.
+#
+# Heater limit control (dryer firmware "+hl3", "+hl31" or "+hl32"): near the limit a slow PI controller sets a power ceiling
+# aimed (aim offset) below the limit, from the heater reading predicted (lead time) seconds ahead; a
+# 3.2 C taper below the limit stays as the hard backstop. Shared tuning, kept here and re-sent like the
+# limits: O aim offset (0.1 C), K gain (% per C, 0 = backstop only), I integral time (s, 0 = none),
+# D lead time (s), W ceiling (%) on entering the control zone. "Heater ceiling" shows each chamber's.
+# Defaults (aim 2.0, gain 2, integral 60, lead 5, start 20) match the "+hl31" firmware's own, as tuned
+# live on 11 Dec 2026; "+hl31" can also be built with power-up limits so it protects its heaters
+# before this config has sent anything. The values set here still override them.
+# The dryer applies each command through its own panel routines, with the panel's limits.
+
+esphome:
+  name: x4l-dryer
+  friendly_name: Filament Dryer
+  on_boot:
+    priority: -100
+    then:
+      - lambda: |-
+          id(l_heater_limit).publish_state(id(l_hl_want));
+          id(r_heater_limit).publish_state(id(r_hl_want));
+          id(hl_show).execute();
+          id(l_hl_trip_count).publish_state(id(l_hl_trips));
+          id(hlt_aim).publish_state(id(hlt_off_w) / 10.0f);
+          id(hlt_gain).publish_state(id(hlt_kp_w));
+          id(hlt_int).publish_state(id(hlt_ti_w));
+          id(hlt_leadn).publish_state(id(hlt_lead_w));
+          id(hlt_startn).publish_state(id(hlt_start_w));
+          id(r_hl_trip_count).publish_state(id(r_hl_trips));
+
+esp32:
+  board: seeed_xiao_esp32c3
+  framework:
+    type: esp-idf
+
+debug:
+  update_interval: 5min
+
+logger:
+  hardware_uart: USB_SERIAL_JTAG   # logs on USB-C / Wi-Fi; GPIO20/21 stay for the dryer
+  level: DEBUG
+
+api:
+  encryption:
+    key: !secret dryer_api_key
+  actions:
+    # Learned heater limit (dryer firmware "+hl4"): set a chamber's learned cutoff line in C at 100 C air
+    # (95-135), or 0 to clear it and its trip count. Saved in the dryer. In Home Assistant:
+    # action esphome.<device>_set_learned_line with side: L or R, value: e.g. 120 (or 0).
+    # Heater calibration: action esphome.<device>_calibrate_heater with side: L or R and
+    # run: learn, check or cancel (learn / check set 100 C and start that chamber).
+    - action: calibrate_heater
+      variables:
+        side: string
+        run: string
+      then:
+        - if:
+            condition:
+              lambda: 'return (side == "L" || side == "R") && (run == "learn" || run == "check" || run == "cancel");'
+            then:
+              - script.execute:
+                  id: send_cmd
+                  side: !lambda 'return side;'
+                  cmd: "Y"
+                  value: !lambda 'return run == "learn" ? 1 : run == "check" ? 2 : 0;'
+            else:
+              - text_sensor.template.publish:
+                  id: last_cmd
+                  state: "Heater calibration: side must be L or R, run learn, check or cancel"
+    - action: set_learned_line
+      variables:
+        side: string
+        value: int
+      then:
+        - if:
+            condition:
+              lambda: 'return (side == "L" || side == "R") && (value == 0 || (value >= 95 && value <= 135));'
+            then:
+              - script.execute:
+                  id: send_cmd
+                  side: !lambda 'return side;'
+                  cmd: "Z"
+                  value: !lambda 'return value;'
+            else:
+              - text_sensor.template.publish:
+                  id: last_cmd
+                  state: "Learned heater line: side must be L or R, value 0 or 95-135"
+
+ota:
+  - platform: esphome
+    encryption: {}   # uses the api encryption key
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  ap:
+    ssid: "X4L Dryer Fallback"
+    password: !secret dryer_ap_password
+
+captive_portal:
+
+web_server:
+  port: 80
+  version: 3
+  auth:
+    type: digest
+    username: !secret dryer_web_username
+    password: !secret dryer_web_password
+
+uart:
+  id: dryer_uart
+  rx_pin: GPIO20
+  tx_pin: GPIO21
+  baud_rate: 115200
+  rx_buffer_size: 1024
+
+dryer_update:
+  id: dryer_updater
+  uart_id: dryer_uart
+  state:
+    name: "Dryer update state"
+  last_result:
+    name: "Dryer update last result"
+  progress:
+    name: "Dryer update progress"
+  on_line:
+    - lambda: |-
+        std::string line(bytes.begin(), bytes.end());
+        size_t a = line.find_first_not_of(" \r\n\t");
+        if (a == std::string::npos) return;
+        size_t b = line.find_last_not_of(" \r\n\t");
+        line = line.substr(a, b - a + 1);
+
+        // Status line: FP L run=1 pwm=100 t=874 rh=12 set=100 htr=1286 rem=171234 ao=0
+        char side = 0;
+        int run, pwm, t, rh, set, htr, rem, ao;
+        if (sscanf(line.c_str(), "FP %c run=%d pwm=%d t=%d rh=%d set=%d htr=%d rem=%d ao=%d",
+                   &side, &run, &pwm, &t, &rh, &set, &htr, &rem, &ao) == 9) {
+          bool left = (side == 'L');
+          if (!left && side != 'R') return;
+          // After a confirmed start/stop the heater controller's run flag (run=) can lag a status
+          // line or two behind; hold the switch at the confirmed state for 6 s so it doesn't flicker.
+          uint32_t &hold = left ? id(l_run_hold_ms) : id(r_run_hold_ms);
+          bool want = left ? id(l_run_want) : id(r_run_want);
+          if (hold == 0 || millis() - hold > 6000 || (run != 0) == want) {
+            (left ? id(l_drying) : id(r_drying))->publish_state(run != 0);
+            if ((run != 0) == want) hold = 0;
+          }
+          (left ? id(l_always_on) : id(r_always_on))->publish_state(ao != 0);
+          (left ? id(l_power) : id(r_power))->publish_state(pwm);
+          (left ? id(l_temp) : id(r_temp))->publish_state(t / 10.0f);
+          (left ? id(l_humidity) : id(r_humidity))->publish_state(rh);
+          (left ? id(l_target) : id(r_target))->publish_state(set);
+          (left ? id(l_heater) : id(r_heater))->publish_state(htr / 10.0f);
+          (left ? id(l_time_left) : id(r_time_left))->publish_state(rem / 60.0f);
+          id(last_status_ms) = millis();
+
+          // Heater cutoff detection: heater falling > 2.5 C in 6 s (3 lines) after 20 s of power.
+          {
+            const int s = left ? 0 : 1;
+            static float hring[2][16]; static int pring[2][16]; static int hn[2] = {0, 0};
+            static uint32_t last_trip[2] = {0, 0};
+            float h = htr / 10.0f;
+            for (int i = 15; i > 0; i--) { hring[s][i] = hring[s][i - 1]; pring[s][i] = pring[s][i - 1]; }
+            hring[s][0] = h; pring[s][0] = (run != 0) ? pwm : 0;
+            if (hn[s] < 16) hn[s]++;
+            int want = left ? id(l_hl_want) : id(r_hl_want);
+            const char *name = left ? "Left" : "Right";
+            // Needs 32 s of history (16 lines), so the peak is real, not the first line seen after a restart.
+            // Power on (>= 20 %) for the last 20 s (10 lines): right after the limit has cut the power
+            // the heater keeps cooling for a few seconds as power comes back, which is not a cutoff.
+            bool on20 = true;
+            for (int i = 0; i < 10; i++) if (pring[s][i] < 20) on20 = false;
+            if (hn[s] >= 16 && on20 &&
+                hring[s][3] - h > 2.5f && (last_trip[s] == 0 || millis() - last_trip[s] > 60000)) {
+              last_trip[s] = millis();
+              float peak = h;
+              for (int i = 0; i < hn[s]; i++) if (hring[s][i] > peak) peak = hring[s][i];
+              int &cnt = left ? id(l_hl_trips) : id(r_hl_trips);
+              cnt++;
+              (left ? id(l_hl_trip_count) : id(r_hl_trip_count))->publish_state(cnt);
+              (left ? id(l_hl_trip_temp) : id(r_hl_trip_temp))->publish_state(peak);
+              char msg[120];
+              snprintf(msg, sizeof msg, "%s heater cut out at %.1f C (trip %d); limit %d C", name, peak, cnt, want);
+              id(hl_note).publish_state(msg);
+            }
+          }
+          return;
+        }
+
+        // Command patch: settings the status line doesn't carry
+        int matL, matR, tsL, tsR, unit;
+        if (sscanf(line.c_str(), "FPX mat=%d,%d tset=%d,%d unit=%d", &matL, &matR, &tsL, &tsR, &unit) == 5) {
+          static const char *const MAT[] = {"PLA", "ABS", "PETG", "PET", "PC", "ASA", "PA", "PA-CF", "TPU"};
+          if (matL >= 1 && matL <= 9) id(l_material).publish_state(MAT[matL - 1]);
+          if (matR >= 1 && matR <= 9) id(r_material).publish_state(MAT[matR - 1]);
+          if (tsL >= 1 && tsL <= 96) id(l_time).publish_state(tsL / 2.0f);
+          if (tsR >= 1 && tsR <= 96) id(r_time).publish_state(tsR / 2.0f);
+          id(ctl_seen_ms) = millis();
+          int hlL, hlR, tO, tK, tI, tD, tW, hcL, hcR;
+          int nf = sscanf(line.c_str(), "FPX mat=%d,%d tset=%d,%d unit=%d hl=%d,%d ht=%d,%d,%d,%d,%d hc=%d,%d",
+                          &matL, &matR, &tsL, &tsR, &unit, &hlL, &hlR, &tO, &tK, &tI, &tD, &tW, &hcL, &hcR);
+          if (nf == 14) {
+            id(l_hl_ceiling).publish_state(hcL);
+            id(r_hl_ceiling).publish_state(hcR);
+            // Tuning the dryer forgets at power-off (or never had): send ours again when it differs.
+            if (id(remote_control).state && millis() - id(hlt_sent_ms) > 15000) {
+              const char *L = nullptr; int v = 0;
+              if (tO != id(hlt_off_w)) { L = "O"; v = id(hlt_off_w); }
+              else if (tK != id(hlt_kp_w)) { L = "K"; v = id(hlt_kp_w); }
+              else if (tI != id(hlt_ti_w)) { L = "I"; v = id(hlt_ti_w); }
+              else if (tD != id(hlt_lead_w)) { L = "D"; v = id(hlt_lead_w); }
+              else if (tW != id(hlt_start_w)) { L = "W"; v = id(hlt_start_w); }
+              if (L) { id(hlt_sent_ms) = millis(); id(hlt_apply)->execute(std::string(L), v); }
+            }
+          }
+          if (nf >= 7) {
+            id(hl_seen_ms) = millis();
+            // The dryer forgets its limits at power-off: send ours again when they differ.
+            if (id(remote_control).state) {
+              if (hlL != id(l_hl_want) && millis() - id(l_hl_sent_ms) > 15000) id(hl_apply)->execute(std::string("L"), id(l_hl_want));
+              if (hlR != id(r_hl_want) && millis() - id(r_hl_sent_ms) > 15000) id(hl_apply)->execute(std::string("R"), id(r_hl_want));
+            }
+          }
+          return;
+        }
+
+        // Learned limit (+hl4): limit in force, learned line, trips counted by the dryer
+        {
+          int limL, limR, lnL, lnR, tcL, tcR, stL = -1, stR = -1, rsL = 0, rsR = 0;
+          if (sscanf(line.c_str(), "FPL lim=%d,%d line=%d,%d trips=%d,%d st=%d,%d res=%d,%d",
+                     &limL, &limR, &lnL, &lnR, &tcL, &tcR, &stL, &stR, &rsL, &rsR) >= 6) {
+            static const char *const ST[] = {"Not calibrated", "Learning run", "Learned, not checked yet",
+                                              "Checking run", "Verified", "No limit needed", "Failed after 3 checks"};
+            static const char *const RS[] = {"", "Done: line learned", "No limit needed", "Failed: no result (never held 100 C)",
+                                              "Pass: verified", "Check again: line lowered", "Failed after 3 checks"};
+            if (stL >= 0 && stL <= 6 && id(l_cal_status).state != ST[stL]) id(l_cal_status).publish_state(ST[stL]);
+            if (stR >= 0 && stR <= 6 && id(r_cal_status).state != ST[stR]) id(r_cal_status).publish_state(ST[stR]);
+            if (rsL >= 0 && rsL <= 6 && id(l_cal_result).state != RS[rsL]) id(l_cal_result).publish_state(RS[rsL]);
+            if (rsR >= 0 && rsR <= 6 && id(r_cal_result).state != RS[rsR]) id(r_cal_result).publish_state(RS[rsR]);
+            float off = id(hlt_off_w) / 10.0f;
+            id(l_hl_now).publish_state(limL > 0 ? limL / 10.0f - off : 0.0f);
+            id(r_hl_now).publish_state(limR > 0 ? limR / 10.0f - off : 0.0f);
+            id(l_hl_line).publish_state(lnL / 10.0f);
+            id(r_hl_line).publish_state(lnR / 10.0f);
+            id(l_hl_dtrips).publish_state(tcL);
+            id(r_hl_dtrips).publish_state(tcR);
+            return;
+          }
+          char sd = 0; int n, pk, air, ln, was, md = 0;
+          if (sscanf(line.c_str(), "FPT %c trip=%d peak=%d air=%d line=%d was=%d mode=%d", &sd, &n, &pk, &air, &ln, &was, &md) >= 6) {
+            char msg[200];
+            snprintf(msg, sizeof msg, "%s heater cut out at %.1f C with the air at %.1f C (dryer's trip %d) %s; line %.1f C at 100 C air%s",
+                     sd == 'L' ? "Left" : "Right", pk / 10.0f, air / 10.0f, n,
+                     md == 1 ? "in a learning run" : md == 2 ? "in a checking run" : "in a normal run",
+                     ln / 10.0f, md == 0 ? " (unchanged; calibration suggested)" : was > 0 && was == ln ? " (unchanged)" : "");
+            id(hl_note).publish_state(msg);
+            return;
+          }
+          int sv, a1, a2, b1, b2;
+          if (sscanf(line.c_str(), "FPT saved=%d line=%d,%d trips=%d,%d", &sv, &a1, &a2, &b1, &b2) == 5) {
+            char msg[120];
+            if (sv == 0) snprintf(msg, sizeof msg, "Dryer saved learned lines %.1f / %.1f C (trips %d / %d)", a1 / 10.0f, a2 / 10.0f, b1, b2);
+            else snprintf(msg, sizeof msg, "Dryer could not save learned lines (flash error %d)", sv);
+            id(hl_note).publish_state(msg);
+            return;
+          }
+        }
+
+        // Command patch: reply to a command
+        char cmd[12], res[12];
+        int val;
+        if (sscanf(line.c_str(), "FPR %11s %11s %d", cmd, res, &val) == 3) {
+          std::string c(cmd), r(res);
+          if (c == id(pending_cmd)) id(pending_reply) = true;
+          std::string what = std::string(c[0] == 'L' ? "Left " : "Right ") +
+            (c[1] == 'T' ? "target " : c[1] == 'H' ? "time " : c[1] == 'A' ? "always on " :
+             c[1] == 'M' ? "material " : c[1] == 'S' ? "drying " : c[1] == 'C' ? "heater limit " :
+             c[1] == 'O' ? "heater limit aim offset (0.1 C) " : c[1] == 'K' ? "heater limit gain " :
+             c[1] == 'I' ? "heater limit integral time " : c[1] == 'D' ? "heater limit lead time " :
+             c[1] == 'W' ? "heater limit start power " : c[1] == 'Z' ? "learned heater line " :
+             c[1] == 'Y' ? (c[2] == '1' ? "heater learning run" : c[2] == '2' ? "heater checking run" : "heater calibration cancel")
+                         : "? ") + (c[1] == 'Y' ? std::string("") : c.substr(2));
+          if (c[1] == 'O' || c[1] == 'K' || c[1] == 'I' || c[1] == 'D' || c[1] == 'W') what = what.substr(what.find(' ') + 1);
+          std::string why = r == "OK" ? "done"
+            : r == "NOLINE" ? "refused: no learned line to check"
+            : r == "WARM" ? "refused: the chamber is still warm (needs the air under 40 C)"
+            : r == "BUSY" ? (c[1] == 'Y' ? "refused: stop that chamber first"
+                             : "refused: the dryer's panel is in a menu (or calibrating)")
+            : r == "RANGE" ? (c[1] == 'C' || c[1] == 'Z' ? std::string("refused: must be 0 (none) or 95-135")
+                             : (c[1] == 'O' || c[1] == 'K' || c[1] == 'I' || c[1] == 'D' || c[1] == 'W')
+                               ? std::string("refused: outside the dryer's range for this setting")
+                               : std::string("refused: outside the dryer's limits"))
+            : r == "CAP" ? "refused: Always On needs a target of 90 C or less"
+            : r == "LIMIT" ? "stopped at the panel's limit (" + std::to_string(val) + ")"
+            : "failed (" + r + ")";
+          id(last_cmd).publish_state(what + ": " + why);
+          // Show the result at once (the status lines confirm it again every 2 s), so HA's
+          // toggles and boxes don't snap back while they wait for the next status line.
+          if ((r == "OK" || r == "LIMIT") && c.size() >= 3 && (c[0] == 'L' || c[0] == 'R')) {
+            bool left = c[0] == 'L';
+            switch (c[1]) {
+              case 'S':
+                (left ? id(l_drying) : id(r_drying))->publish_state(val != 0);
+                (left ? id(l_run_hold_ms) : id(r_run_hold_ms)) = millis();
+                (left ? id(l_run_want) : id(r_run_want)) = (val != 0);
+                break;
+              case 'A': (left ? id(l_always_on) : id(r_always_on))->publish_state(val != 0); break;
+              case 'C': (left ? id(l_heater_limit) : id(r_heater_limit))->publish_state(val); id(hl_show).execute(); break;
+              case 'T': (left ? id(l_target) : id(r_target))->publish_state(val); break;
+              case 'H': if (val >= 1 && val <= 96) (left ? id(l_time) : id(r_time))->publish_state(val / 2.0f); break;
+              case 'M': {
+                static const char *const MAT[] = {"PLA", "ABS", "PETG", "PET", "PC", "ASA", "PA", "PA-CF", "TPU"};
+                if (val >= 1 && val <= 9) (left ? id(l_material) : id(r_material))->publish_state(MAT[val - 1]);
+                break;
+              }
+            }
+          }
+          return;
+        }
+        // A cut-off FP/FPX/FPR line (its start or end lost, e.g. when the ESP32 restarts mid-line): drop it
+        if (line.rfind("FP", 0) == 0 || line.find("htr=") != std::string::npos ||
+            line.find("rem=") != std::string::npos || line.find("tset=") != std::string::npos ||
+            line.find("run=") != std::string::npos || line.find("mat=") != std::string::npos) return;
+
+        // Text after the first ':' (some messages have no space after it)
+        auto after_colon = [&]() -> std::string {
+          size_t c = line.find(':');
+          if (c == std::string::npos) return line;
+          size_t s = line.find_first_not_of(' ', c + 1);
+          return s == std::string::npos ? std::string() : line.substr(s);
+        };
+
+        // Factory event messages
+        id(last_message).publish_state(line);
+        int box = -1;
+        if (sscanf(line.c_str(), "BOX%d:", &box) == 1 && (box == 0 || box == 1)) {
+          const char *trend = line.find("rise") != std::string::npos ? "Rising"
+                            : line.find("decline") != std::string::npos ? "Falling"
+                            : line.find("sideway") != std::string::npos ? "Steady" : "Unknown";
+          (box == 0 ? id(l_trend) : id(r_trend))->publish_state(trend);
+        } else if (line.rfind("L_Box:", 0) == 0) {
+          id(l_event).publish_state(after_colon());
+        } else if (line.rfind("R_Box:", 0) == 0) {
+          id(r_event).publish_state(after_colon());
+        } else if (line.rfind("FauxPi", 0) == 0) {
+          id(dryer_fw).publish_state(line);          // FauxPi V8.8(b) Extra Crispy 100C +ctl+hl41+wl1
+        } else if (line.rfind("Software version:", 0) == 0) {
+          id(dryer_fw).publish_state(after_colon()); // factory / older builds
+        }
+
+globals:
+  - id: last_status_ms
+    type: uint32_t
+    initial_value: "0"
+  - id: ctl_seen_ms
+    type: uint32_t
+    initial_value: "0"
+  - id: pending_cmd
+    type: std::string
+  - id: pending_reply
+    type: bool
+    initial_value: "false"
+  - {id: l_run_hold_ms, type: uint32_t, initial_value: "0"}
+  - {id: r_run_hold_ms, type: uint32_t, initial_value: "0"}
+  - {id: l_run_want, type: bool, initial_value: "false"}
+  - {id: r_run_want, type: bool, initial_value: "false"}
+  # Heater limit: what we want the dryer to use (kept across restarts), trip counts, timers
+  - {id: l_hl_want, type: int, restore_value: true, initial_value: "0"}
+  - {id: r_hl_want, type: int, restore_value: true, initial_value: "0"}
+  - {id: l_hl_trips, type: int, restore_value: true, initial_value: "0"}
+  - {id: r_hl_trips, type: int, restore_value: true, initial_value: "0"}
+  - {id: l_hl_sent_ms, type: uint32_t, initial_value: "0"}
+  - {id: r_hl_sent_ms, type: uint32_t, initial_value: "0"}
+  - {id: hl_seen_ms, type: uint32_t, initial_value: "0"}
+  # Heater limit control tuning (shared by both chambers), in the dryer's units
+  - {id: hlt_off_w, type: int, restore_value: true, initial_value: "20"}
+  - {id: hlt_kp_w, type: int, restore_value: true, initial_value: "2"}
+  - {id: hlt_ti_w, type: int, restore_value: true, initial_value: "60"}
+  - {id: hlt_lead_w, type: int, restore_value: true, initial_value: "5"}
+  - {id: hlt_start_w, type: int, restore_value: true, initial_value: "20"}
+  - {id: hlt_sent_ms, type: uint32_t, initial_value: "0"}
+
+# One command at a time: send, wait up to 1 s for the dryer's reply, try up to 3 times.
+# Every command sets an absolute value, so sending it again is harmless.
+script:
+  # Set a chamber's heater limit: remember it, show it, send it. 1-94 becomes 95, over 135 becomes 135.
+  - id: hl_apply
+    mode: queued
+    max_runs: 4
+    parameters:
+      side: string
+      value: int
+    then:
+      - lambda: |-
+          int v = value;
+          if (v < 0) v = 0;
+          if (v != 0 && v < 95) v = 95;
+          if (v > 135) v = 135;
+          bool left = side == "L";
+          (left ? id(l_hl_want) : id(r_hl_want)) = v;
+          (left ? id(l_heater_limit) : id(r_heater_limit))->publish_state(v);
+          id(hl_show).execute();
+          (left ? id(l_hl_sent_ms) : id(r_hl_sent_ms)) = millis();
+      - script.execute:
+          id: send_cmd
+          side: !lambda 'return side;'
+          cmd: "C"
+          value: !lambda 'return side == "L" ? id(l_hl_want) : id(r_hl_want);'
+  # Show each chamber's heater target: the temperature the heater is held at = limit - aim offset (0 = off).
+  - id: hl_show
+    mode: queued
+    max_runs: 4
+    then:
+      - lambda: |-
+          float off = id(hlt_off_w) / 10.0f;
+          id(l_heater_target).publish_state(id(l_hl_want) > 0 ? id(l_hl_want) - off : 0.0f);
+          id(r_heater_target).publish_state(id(r_hl_want) > 0 ? id(r_hl_want) - off : 0.0f);
+  # Set one heater limit control setting (letter O/K/I/D/W, dryer units): remember, show, send.
+  - id: hlt_apply
+    mode: queued
+    max_runs: 6
+    parameters:
+      letter: string
+      value: int
+    then:
+      - lambda: |-
+          char c = letter.empty() ? '?' : letter[0];
+          int v = value < 0 ? 0 : value;
+          switch (c) {
+            case 'O': {
+              if (v > 100) v = 100;
+              int old = id(hlt_off_w);
+              id(hlt_off_w) = v; id(hlt_aim).publish_state(v / 10.0f);
+              // The heater targets stay put: each limit moves with the offset (target = limit - offset).
+              if (old != v && id(l_hl_want) > 0) id(hl_apply)->execute(std::string("L"), (int) lroundf(id(l_hl_want) - old / 10.0f + v / 10.0f));
+              if (old != v && id(r_hl_want) > 0) id(hl_apply)->execute(std::string("R"), (int) lroundf(id(r_hl_want) - old / 10.0f + v / 10.0f));
+              id(hl_show).execute();
+              break;
+            }
+            case 'K': if (v > 50) v = 50; id(hlt_kp_w) = v; id(hlt_gain).publish_state(v); break;
+            case 'I': if (v > 255) v = 255; id(hlt_ti_w) = v; id(hlt_int).publish_state(v); break;
+            case 'D': if (v > 30) v = 30; id(hlt_lead_w) = v; id(hlt_leadn).publish_state(v); break;
+            case 'W': if (v > 100) v = 100; id(hlt_start_w) = v; id(hlt_startn).publish_state(v); break;
+          }
+          id(hlt_sent_ms) = millis();
+      - script.execute:
+          id: send_cmd
+          side: "L"
+          cmd: !lambda 'return letter;'
+          value: !lambda |-
+            switch (letter.empty() ? '?' : letter[0]) {
+              case 'O': return id(hlt_off_w);
+              case 'K': return id(hlt_kp_w);
+              case 'I': return id(hlt_ti_w);
+              case 'D': return id(hlt_lead_w);
+              default:  return id(hlt_start_w);
+            }
+  - id: send_cmd
+    mode: queued
+    max_runs: 8
+    parameters:
+      side: string
+      cmd: string
+      value: int
+    then:
+      - if:
+          condition:
+            # the one switch: nothing is sent while the dryer is being updated
+            lambda: 'return !id(remote_control).state || id(dryer_updater).commands_paused();'
+          then:
+            - lambda: |-
+                id(last_cmd).publish_state(id(remote_control).state ? "Not sent (" + side + cmd +
+                    std::to_string(value) + "): the dryer is being updated" : "Remote control is switched off");
+          else:
+            - lambda: |-
+                id(pending_cmd) = side + cmd + std::to_string(value);
+                id(pending_reply) = false;
+            - repeat:
+                count: 3
+                then:
+                  - if:
+                      condition:
+                        lambda: 'return !id(pending_reply);'
+                      then:
+                        - lambda: |-
+                            uint8_t x = 0;
+                            for (char ch : id(pending_cmd)) x ^= (uint8_t) ch;
+                            char out[24];
+                            snprintf(out, sizeof out, "!%s*%02X\n", id(pending_cmd).c_str(), x);
+                            id(dryer_uart).write_str(out);
+                            ESP_LOGD("dryer_tx", ">>> %s", id(pending_cmd).c_str());
+                        - wait_until:
+                            condition:
+                              lambda: 'return id(pending_reply);'
+                            timeout: 1s
+            - if:
+                condition:
+                  lambda: 'return !id(pending_reply);'
+                then:
+                  - lambda: 'id(last_cmd).publish_state("No reply from the dryer (" + id(pending_cmd) + ")");'
+
+switch:
+  - platform: template
+    id: remote_control
+    name: "Remote control"
+    icon: mdi:remote
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+  - platform: template
+    id: l_drying
+    name: "Left drying"
+    icon: mdi:heat-wave
+    optimistic: false
+    restore_mode: DISABLED   # never send a command at ESP32 startup (ALWAYS_OFF sent a stop on every boot)
+    turn_on_action:
+      - script.execute: {id: send_cmd, side: "L", cmd: "S", value: 1}
+    turn_off_action:
+      - script.execute: {id: send_cmd, side: "L", cmd: "S", value: 0}
+  - platform: template
+    id: r_drying
+    name: "Right drying"
+    icon: mdi:heat-wave
+    optimistic: false
+    restore_mode: DISABLED   # never send a command at ESP32 startup (ALWAYS_OFF sent a stop on every boot)
+    turn_on_action:
+      - script.execute: {id: send_cmd, side: "R", cmd: "S", value: 1}
+    turn_off_action:
+      - script.execute: {id: send_cmd, side: "R", cmd: "S", value: 0}
+  - platform: template
+    id: l_always_on
+    name: "Left always on"
+    icon: mdi:all-inclusive
+    optimistic: false
+    restore_mode: DISABLED   # never send a command at ESP32 startup (ALWAYS_OFF sent a stop on every boot)
+    turn_on_action:
+      - script.execute: {id: send_cmd, side: "L", cmd: "A", value: 1}
+    turn_off_action:
+      - script.execute: {id: send_cmd, side: "L", cmd: "A", value: 0}
+  - platform: template
+    id: r_always_on
+    name: "Right always on"
+    icon: mdi:all-inclusive
+    optimistic: false
+    restore_mode: DISABLED   # never send a command at ESP32 startup (ALWAYS_OFF sent a stop on every boot)
+    turn_on_action:
+      - script.execute: {id: send_cmd, side: "R", cmd: "A", value: 1}
+    turn_off_action:
+      - script.execute: {id: send_cmd, side: "R", cmd: "A", value: 0}
+
+
+button:
+  # Restarts only the ESP32, not the dryer. Added 12 Dec 2026 to test whether an ESP32 restart
+  # (its startup text lands on the dryer's serial input) can restart the dryer.
+  - platform: restart
+    name: "Restart ESP32"
+    entity_category: diagnostic
+  - platform: template
+    name: "Reset heater cutoff trips"
+    icon: mdi:counter
+    entity_category: config
+    on_press:
+      - lambda: |-
+          id(l_hl_trips) = 0; id(r_hl_trips) = 0;
+          id(l_hl_trip_count).publish_state(0); id(r_hl_trip_count).publish_state(0);
+          id(hl_note).publish_state("Cutoff trip counts reset");
+  # Asks the dryer which firmware it runs ("Dryer firmware" shows the answer). The ESP32 also asks by itself
+  # when it missed the dryer's startup line. Needs dryer firmware "+wl1"; older firmware just doesn't tell.
+  - platform: template
+    name: "Ask dryer firmware version"
+    icon: mdi:chip
+    entity_category: diagnostic
+    on_press:
+      - lambda: 'id(dryer_updater).ask_version();'
+  # Heater calibration (+hl4 firmware): Learn sets the chamber to 100 C and starts it with no heater
+  # limit until its cutoff trips once (replacing any old line). Check (from cold) runs at 100 C with the
+  # line and passes if the air holds 10 min with no trip. Clear removes the line (no limit).
+  - platform: template
+    name: "Learn left heater"
+    icon: mdi:school-outline
+    entity_category: config
+    on_press:
+      - script.execute: {id: send_cmd, side: "L", cmd: "Y", value: 1}
+  - platform: template
+    name: "Check left heater"
+    icon: mdi:clipboard-check-outline
+    entity_category: config
+    on_press:
+      - script.execute: {id: send_cmd, side: "L", cmd: "Y", value: 2}
+  - platform: template
+    name: "Clear left heater line"
+    icon: mdi:eraser
+    entity_category: config
+    on_press:
+      - script.execute: {id: send_cmd, side: "L", cmd: "Z", value: 0}
+  - platform: template
+    name: "Cancel left heater calibration"
+    icon: mdi:cancel
+    entity_category: config
+    on_press:
+      - script.execute: {id: send_cmd, side: "L", cmd: "Y", value: 0}
+  - platform: template
+    name: "Learn right heater"
+    icon: mdi:school-outline
+    entity_category: config
+    on_press:
+      - script.execute: {id: send_cmd, side: "R", cmd: "Y", value: 1}
+  - platform: template
+    name: "Check right heater"
+    icon: mdi:clipboard-check-outline
+    entity_category: config
+    on_press:
+      - script.execute: {id: send_cmd, side: "R", cmd: "Y", value: 2}
+  - platform: template
+    name: "Clear right heater line"
+    icon: mdi:eraser
+    entity_category: config
+    on_press:
+      - script.execute: {id: send_cmd, side: "R", cmd: "Z", value: 0}
+  - platform: template
+    name: "Cancel right heater calibration"
+    icon: mdi:cancel
+    entity_category: config
+    on_press:
+      - script.execute: {id: send_cmd, side: "R", cmd: "Y", value: 0}
+
+number:
+  # The one setting per chamber: the temperature to hold the heater at. Sets the limit to target +
+  # aim offset (2 C), so the controller's aim lands on the target. 0 = no limit.
+  - platform: template
+    id: l_heater_target
+    name: "Left heater target"
+    icon: mdi:thermometer-check
+    unit_of_measurement: "°C"
+    min_value: 0
+    max_value: 133
+    step: 0.5
+    mode: box
+    optimistic: false
+    set_action:
+      - script.execute: {id: hl_apply, side: "L", value: !lambda "return x < 1 ? 0 : (int) lroundf(x + id(hlt_off_w) / 10.0f);"}
+  - platform: template
+    id: r_heater_target
+    name: "Right heater target"
+    icon: mdi:thermometer-check
+    unit_of_measurement: "°C"
+    min_value: 0
+    max_value: 133
+    step: 0.5
+    mode: box
+    optimistic: false
+    set_action:
+      - script.execute: {id: hl_apply, side: "R", value: !lambda "return x < 1 ? 0 : (int) lroundf(x + id(hlt_off_w) / 10.0f);"}
+  - platform: template
+    id: l_heater_limit
+    name: "Left heater limit"
+    icon: mdi:thermometer-chevron-up
+    entity_category: config
+    unit_of_measurement: "°C"
+    min_value: 0
+    max_value: 135
+    step: 1
+    mode: box
+    optimistic: false
+    set_action:
+      - script.execute: {id: hl_apply, side: "L", value: !lambda "return (int) lroundf(x);"}
+  - platform: template
+    id: r_heater_limit
+    name: "Right heater limit"
+    icon: mdi:thermometer-chevron-up
+    entity_category: config
+    unit_of_measurement: "°C"
+    min_value: 0
+    max_value: 135
+    step: 1
+    mode: box
+    optimistic: false
+    set_action:
+      - script.execute: {id: hl_apply, side: "R", value: !lambda "return (int) lroundf(x);"}
+  - platform: template
+    id: hlt_aim
+    name: "Heater limit aim offset"
+    icon: mdi:target
+    unit_of_measurement: "°C"
+    entity_category: config
+    min_value: 0
+    max_value: 10
+    step: 0.1
+    mode: box
+    optimistic: false
+    set_action:
+      - script.execute: {id: hlt_apply, letter: "O", value: !lambda "return (int) lroundf(x * 10);"}
+  - platform: template
+    id: hlt_gain
+    name: "Heater limit gain"
+    icon: mdi:tune-variant
+    unit_of_measurement: "%/°C"
+    entity_category: config
+    min_value: 0
+    max_value: 50
+    step: 1
+    mode: box
+    optimistic: false
+    set_action:
+      - script.execute: {id: hlt_apply, letter: "K", value: !lambda "return (int) lroundf(x);"}
+  - platform: template
+    id: hlt_int
+    name: "Heater limit integral time"
+    icon: mdi:sigma
+    unit_of_measurement: "s"
+    entity_category: config
+    min_value: 0
+    max_value: 255
+    step: 1
+    mode: box
+    optimistic: false
+    set_action:
+      - script.execute: {id: hlt_apply, letter: "I", value: !lambda "return (int) lroundf(x);"}
+  - platform: template
+    id: hlt_leadn
+    name: "Heater limit lead time"
+    icon: mdi:fast-forward
+    unit_of_measurement: "s"
+    entity_category: config
+    min_value: 0
+    max_value: 30
+    step: 1
+    mode: box
+    optimistic: false
+    set_action:
+      - script.execute: {id: hlt_apply, letter: "D", value: !lambda "return (int) lroundf(x);"}
+  - platform: template
+    id: hlt_startn
+    name: "Heater limit start power"
+    icon: mdi:power-plug-outline
+    unit_of_measurement: "%"
+    entity_category: config
+    min_value: 0
+    max_value: 100
+    step: 1
+    mode: box
+    optimistic: false
+    set_action:
+      - script.execute: {id: hlt_apply, letter: "W", value: !lambda "return (int) lroundf(x);"}
+  - platform: template
+    id: l_target
+    name: "Left target"
+    icon: mdi:thermometer
+    unit_of_measurement: "°C"
+    device_class: temperature
+    min_value: 40
+    max_value: 100
+    step: 1
+    mode: box
+    optimistic: false
+    set_action:
+      - script.execute: {id: send_cmd, side: "L", cmd: "T", value: !lambda "return (int) lroundf(x);"}
+  - platform: template
+    id: r_target
+    name: "Right target"
+    icon: mdi:thermometer
+    unit_of_measurement: "°C"
+    device_class: temperature
+    min_value: 40
+    max_value: 100
+    step: 1
+    mode: box
+    optimistic: false
+    set_action:
+      - script.execute: {id: send_cmd, side: "R", cmd: "T", value: !lambda "return (int) lroundf(x);"}
+  - platform: template
+    id: l_time
+    name: "Left drying time"
+    icon: mdi:timer-outline
+    unit_of_measurement: "h"
+    min_value: 0.5
+    max_value: 48
+    step: 0.5
+    mode: box
+    optimistic: false
+    set_action:
+      - script.execute: {id: send_cmd, side: "L", cmd: "H", value: !lambda "return (int) lroundf(x * 2);"}
+  - platform: template
+    id: r_time
+    name: "Right drying time"
+    icon: mdi:timer-outline
+    unit_of_measurement: "h"
+    min_value: 0.5
+    max_value: 48
+    step: 0.5
+    mode: box
+    optimistic: false
+    set_action:
+      - script.execute: {id: send_cmd, side: "R", cmd: "H", value: !lambda "return (int) lroundf(x * 2);"}
+
+select:
+  - platform: template
+    id: l_material
+    name: "Left material"
+    icon: mdi:printer-3d-nozzle
+    options: [PLA, ABS, PETG, PET, PC, ASA, PA, PA-CF, TPU]
+    optimistic: false
+    set_action:
+      - script.execute:
+          id: send_cmd
+          side: "L"
+          cmd: "M"
+          value: !lambda |-
+            auto i = id(l_material).index_of(x);
+            return i.has_value() ? (int) i.value() + 1 : 0;
+  - platform: template
+    id: r_material
+    name: "Right material"
+    icon: mdi:printer-3d-nozzle
+    options: [PLA, ABS, PETG, PET, PC, ASA, PA, PA-CF, TPU]
+    optimistic: false
+    set_action:
+      - script.execute:
+          id: send_cmd
+          side: "R"
+          cmd: "M"
+          value: !lambda |-
+            auto i = id(r_material).index_of(x);
+            return i.has_value() ? (int) i.value() + 1 : 0;
+
+text_sensor:
+  # Why the ESP32 last restarted: brownout = its power sagged, power-on = power was cut,
+  # software = restart button or install, watchdog/panic = it crashed. Added 12 Dec 2026.
+  - platform: debug
+    reset_reason:
+      name: "ESP32 last restart reason"
+  - platform: template
+    id: hl_note
+    name: "Heater limit notes"
+    icon: mdi:thermometer-alert
+  - {platform: template, id: l_cal_status, name: "Left heater calibration", icon: "mdi:tune-vertical"}
+  - {platform: template, id: r_cal_status, name: "Right heater calibration", icon: "mdi:tune-vertical"}
+  - {platform: template, id: l_cal_result, name: "Left heater calibration result", icon: "mdi:clipboard-check-outline"}
+  - {platform: template, id: r_cal_result, name: "Right heater calibration result", icon: "mdi:clipboard-check-outline"}
+  - platform: template
+    id: last_cmd
+    name: "Last command"
+    icon: mdi:console
+  - platform: template
+    id: last_message
+    name: "Last dryer message"
+    icon: mdi:message-text-outline
+  - platform: template
+    id: l_trend
+    name: "Left temperature trend"
+    icon: mdi:chart-line
+  - platform: template
+    id: r_trend
+    name: "Right temperature trend"
+    icon: mdi:chart-line
+  - platform: template
+    id: l_event
+    name: "Left last event"
+    icon: mdi:alert-circle-outline
+  - platform: template
+    id: r_event
+    name: "Right last event"
+    icon: mdi:alert-circle-outline
+  - platform: template
+    id: dryer_fw
+    name: "Dryer firmware"
+    entity_category: diagnostic
+    icon: mdi:chip
+
+binary_sensor:
+  - platform: template
+    name: "Dryer status stream"
+    device_class: connectivity
+    entity_category: diagnostic
+    lambda: |-
+      return id(last_status_ms) != 0 && (millis() - id(last_status_ms)) < 10000;
+  - platform: template
+    name: "Dryer accepts commands"
+    device_class: connectivity
+    entity_category: diagnostic
+    lambda: |-
+      return id(ctl_seen_ms) != 0 && (millis() - id(ctl_seen_ms)) < 10000;
+  - platform: template
+    name: "Dryer heater limit available"
+    device_class: connectivity
+    entity_category: diagnostic
+    lambda: |-
+      return id(hl_seen_ms) != 0 && (millis() - id(hl_seen_ms)) < 10000;
+
+sensor:
+  - {platform: template, id: l_temp, name: "Left temperature", unit_of_measurement: "°C", device_class: temperature, state_class: measurement, accuracy_decimals: 1, update_interval: never}
+  - {platform: template, id: r_temp, name: "Right temperature", unit_of_measurement: "°C", device_class: temperature, state_class: measurement, accuracy_decimals: 1, update_interval: never}
+  - {platform: template, id: l_humidity, name: "Left humidity", unit_of_measurement: "%", device_class: humidity, state_class: measurement, accuracy_decimals: 0, update_interval: never}
+  - {platform: template, id: r_humidity, name: "Right humidity", unit_of_measurement: "%", device_class: humidity, state_class: measurement, accuracy_decimals: 0, update_interval: never}
+  - {platform: template, id: l_power, name: "Left heater power", unit_of_measurement: "%", state_class: measurement, icon: "mdi:heating-coil", accuracy_decimals: 0, update_interval: never}
+  - {platform: template, id: r_power, name: "Right heater power", unit_of_measurement: "%", state_class: measurement, icon: "mdi:heating-coil", accuracy_decimals: 0, update_interval: never}
+  - {platform: template, id: l_heater, name: "Left heater temperature", unit_of_measurement: "°C", device_class: temperature, state_class: measurement, accuracy_decimals: 1, entity_category: diagnostic, update_interval: never}
+  - {platform: template, id: r_heater, name: "Right heater temperature", unit_of_measurement: "°C", device_class: temperature, state_class: measurement, accuracy_decimals: 1, entity_category: diagnostic, update_interval: never}
+  - {platform: template, id: l_hl_ceiling, name: "Left heater ceiling", unit_of_measurement: "%", icon: "mdi:format-vertical-align-top", state_class: measurement, accuracy_decimals: 0, entity_category: diagnostic, update_interval: never}
+  - {platform: template, id: r_hl_ceiling, name: "Right heater ceiling", unit_of_measurement: "%", icon: "mdi:format-vertical-align-top", state_class: measurement, accuracy_decimals: 0, entity_category: diagnostic, update_interval: never}
+  - {platform: template, id: l_hl_trip_count, name: "Left heater cutoff trips", icon: "mdi:counter", state_class: total_increasing, accuracy_decimals: 0, update_interval: never}
+  - {platform: template, id: r_hl_trip_count, name: "Right heater cutoff trips", icon: "mdi:counter", state_class: total_increasing, accuracy_decimals: 0, update_interval: never}
+  - {platform: template, id: l_hl_trip_temp, name: "Left heater last cutoff at", unit_of_measurement: "°C", device_class: temperature, accuracy_decimals: 1, update_interval: never}
+  - {platform: template, id: r_hl_trip_temp, name: "Right heater last cutoff at", unit_of_measurement: "°C", device_class: temperature, accuracy_decimals: 1, update_interval: never}
+  # Learned limit (+hl4 firmware): what the dryer itself learned from its cutoff trips
+  - {platform: template, id: l_hl_now, name: "Left heater limit now", unit_of_measurement: "°C", device_class: temperature, accuracy_decimals: 1, entity_category: diagnostic, update_interval: never}
+  - {platform: template, id: r_hl_now, name: "Right heater limit now", unit_of_measurement: "°C", device_class: temperature, accuracy_decimals: 1, entity_category: diagnostic, update_interval: never}
+  - {platform: template, id: l_hl_line, name: "Left learned cutoff line", unit_of_measurement: "°C", device_class: temperature, accuracy_decimals: 1, entity_category: diagnostic, update_interval: never}
+  - {platform: template, id: r_hl_line, name: "Right learned cutoff line", unit_of_measurement: "°C", device_class: temperature, accuracy_decimals: 1, entity_category: diagnostic, update_interval: never}
+  - {platform: template, id: l_hl_dtrips, name: "Left trips counted by dryer", icon: "mdi:counter", accuracy_decimals: 0, entity_category: diagnostic, update_interval: never}
+  - {platform: template, id: r_hl_dtrips, name: "Right trips counted by dryer", icon: "mdi:counter", accuracy_decimals: 0, entity_category: diagnostic, update_interval: never}
+  - {platform: template, id: l_time_left, name: "Left time left", unit_of_measurement: "min", device_class: duration, accuracy_decimals: 0, update_interval: never}
+  - {platform: template, id: r_time_left, name: "Right time left", unit_of_measurement: "min", device_class: duration, accuracy_decimals: 0, update_interval: never}
+  - platform: wifi_signal
+    name: "WiFi signal"
+    update_interval: 60s
+  - platform: uptime
+    name: "Uptime"
+  # The ESP32's own chip temperature: a few degrees above the air around it (the chip warms itself),
+  # so it shows how warm the dryer's electronics area gets. Added 11 Dec 2026.
+  - platform: internal_temperature
+    name: "ESP32 chip temperature"
+    update_interval: 30s

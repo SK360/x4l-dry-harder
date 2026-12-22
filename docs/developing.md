@@ -1,0 +1,121 @@
+# Developing
+
+## Set up
+
+```bash
+python get_kit.py
+python -m venv .venv
+.venv/bin/pip install -r requirements.txt
+export DFK_FACTORY=/path/to/MY_FACTORY_BACKUP.bin
+```
+
+`DFK_FACTORY` must be the unmodified factory backup. The wireless parts also need clang. ESPHome 2026.12.2 built the ESP32 side.
+
+## How it fits together
+
+Everything is a patch on the factory firmware: a few redirected branches, plus new code in blank flash. `build.py` stacks the parts in this order, and `--build` stops at any of them. `limit` and `learned` are alternatives.
+
+| `--build` | Adds | Source |
+|---|---|---|
+| `onscreen` | Faux Pi's own 100 °C build with on-screen calibration | `kit/` |
+| `status` | Status lines | `firmware/dryer_status.py` |
+| `commands` | Serial commands | `firmware/dryer_control.py` |
+| `limit` | A heater limit you set yourself | same file |
+| `learned` | A heater limit the dryer learns | same file |
+| `full` | The update command and the updater | `wireless/` |
+
+The heater limit works without an ESP32, but it shares a timer, memory and start/stop code with the serial commands, so it can't be built without them yet.
+
+## Code and memory map
+
+| Part | Hooks | Code | RAM |
+|---|---|---|---|
+| Status output | `0x08004726` | `0x08007C00`–`7D7F` | `0x20001A10` |
+| Serial commands | `0x08004752`, `0x08005B94`, `0x08004DE4` | From `0x08008000` | `0x20001A20`–`1B5F` |
+| Heater limit | `0x08000D88`, `0x08000E1C` | Same block | `0x20001B60` |
+| Learned limit | `0x080076D8` | Same block, to `0x08009655`; strings to `0x08009A6F` | `0x20001BA0`–`1CDF` |
+| Update command | `0x08004752`, `0x08008156`, `0x080085C0` | `0x08009B00`–`9EE4` | `0x20002000` |
+| Updater | Start address at `0x08000004` | `0x08018000`–`8D8B` | |
+
+The start-up text at `0x08004904` is also replaced, with the instruction at `0x08004602` that points to it. The learned limits are a 20-byte record with a CRC at `0x0801E800`. [Wireless updates](wireless-updates.md#how-it-stays-safe) has the whole flash layout.
+
+The start-up text still begins with `FauxPi V8.8(b)`, and the ESP32 looks for that. Changing it means changing `dryer_control.py`, `update_command.py`, `make_update.py`, `updater_core.cpp`, `x4l-dryer.yaml` and their tests together. When you change `update_command.c`, raise `TAG` in `update_command.py`. The text has one spare byte.
+
+## Check your build
+
+These cover only our code, so they match on any dryer with a 100 °C build. Hash the bytes of the image from the first offset up to, not including, the second.
+
+| Part | Offsets | SHA-256 starts |
+|---|---|---|
+| Status output | `0x7C00`–`0x7D80` | `816ebb59c4f1f495` |
+| Serial commands, no limit | `0x8000`–`0x88A0` | `519ee1d3ca0aeffb` |
+| Serial commands with learned limit | `0x8000`–`0x9A70` | `4cae0e17decd7ca0` |
+| Update command | `0x9B00`–`0x9EE8` | `c697c8dbbc1ed64d` |
+| Updater | `0x18000`–`0x18D8C` | `4313ad24fa9c5b82` |
+
+The last two are compiled from C, so another clang version may give different bytes. Run their tests instead.
+
+## Tests
+
+They run the whole firmware in Faux Pi's emulator, without a dryer. Each accepts test names, so slow ones can run side by side. All of them one after another take many hours.
+
+| Command | Covers |
+|---|---|
+| `python tests/test_flashing.py` | What the flashing tool keeps, and that the backup step recognizes every build |
+| `python tests/test_status.py` | Status output |
+| `python tests/test_commands.py` | Serial commands |
+| `python tests/test_heater_limit.py` | Heater limit |
+| `python tests/test_learn.py` | Learned limit, including 26 cutouts recorded on a real dryer. The slowest |
+| `python tests/test_updater.py` | Updater, with sampled power cuts. Add `full` for every power cut |
+| `python tests/test_update_command.py` | Update and version commands |
+| `python tests/test_esp32.py` | ESP32 code against the real updater. Needs ESPHome installed |
+| `python tests/test_emulator.py` | The updater tests' own emulator |
+
+After any assembly change, also run the kit's `verify_asm.check()` on the new code.
+
+**The emulator checks code, not real heaters.** It never showed a temperature swing that the dryer did, and an early cutout rule passed there but missed all 26 real cutouts. Confirm anything about heat on a dryer.
+
+## Rules
+
+1. **Only ever lower heater power.** The heater gets the lowest of the firmware's request, the controller's ceiling and the backstop.
+2. **Leave the firmware's own request alone**, at heater state +0x50 (left) and +0x54 (right). Storing the lowered value there starved the chamber of heat.
+3. **Don't change the E1, E2 or other fault checks.**
+4. **Check the original bytes before patching,** and that new code space is blank. Stop on any mismatch.
+5. **Never commit firmware**, backups, board IDs, `.fpup` files or `secrets.yaml`.
+6. **A person does everything physical:** wiring, flashing and starting a heater.
+
+## Traps
+
+| Trap | What to do |
+|---|---|
+| Heater readings change every 2 seconds and lag by 10 to 13 seconds | Judge a cutout over 24 seconds |
+| The screen and the `t` field show the sensor's air reading plus 2 °C | Use that value in the limit formula. It was fitted to it |
+| The firmware cuts its own power near the set point, which looks like a cutout | Check the firmware's request, not the limited output |
+| A key press stays set until the next 100 ms tick | Clear it once used, or it acts twice |
+| The factory `printf` has no `%c` | Use `%s` |
+| `dryer_control.py` keeps the learn setting in globals | Build through `apply()`, and set `set_learn(False)` after using `True` |
+| Faux Pi says flash `0x1DDD0`–`0x1DDF3` may hold data on some dryers, and our update record uses that page | The scripts refuse if it isn't blank. Ours was |
+
+## Still open
+
+- Wireless updates: holding SET at power-up, losing power during an update, and recovering from firmware that ignores the ESP32 have never been tried on a real dryer.
+- The heater limit on a second dryer, with both chambers on, and at 90 or 95 °C.
+- Building the heater limit without the serial commands.
+- A cooler 5 V supply for the ESP32.
+
+## Prompt for an AI agent
+
+```
+You are working on X4L: Dry Harder, custom firmware for the Creality SpacePi X4L dryer.
+Read README.md, docs/developing.md and docs/heater-limit.md, then the comments at the top
+of firmware/dryer_status.py and firmware/dryer_control.py.
+
+Before editing, run get_kit.py, build the existing firmware and match the checksums in
+docs/developing.md. Work on one feature at a time. Say what you ran and what it printed.
+Treat emulator results as evidence about code, not about real heaters.
+
+Never flash a dryer, connect to one or start a heater yourself. Prepare the file and the
+steps, then stop and ask me. Follow every rule under "Rules" in docs/developing.md.
+
+The task is: <describe it here>
+```

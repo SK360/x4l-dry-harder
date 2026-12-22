@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dryer update</title>
+<link rel="icon" href="data:,">
+<style>
+:root{color-scheme:light dark;--bg:#f4f4f2;--card:#fff;--fg:#1b1b1a;--mute:#666;--line:#d9d9d5;--accent:#1c5fd4;--on-accent:#fff;--ok:#1d7a3a;--bad:#b3261e;--warn:#8a5a00}
+@media (prefers-color-scheme:dark){:root{--bg:#141414;--card:#1f1f1f;--fg:#ececea;--mute:#a5a5a2;--line:#3a3a38;--accent:#7aa7ff;--on-accent:#0d1526;--ok:#6fd08c;--bad:#ff8a80;--warn:#f0c266}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:30rem;margin:0 auto;padding:1rem}
+h1{font-size:1.4rem;margin:.5rem 0 1rem}
+h2{font-size:1rem;margin:0 0 .5rem}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:1rem;margin-bottom:.8rem}
+p{margin:.4rem 0}
+.mute{color:var(--mute);font-size:.9rem}
+.ok{color:var(--ok)}.failed{color:var(--bad)}.unsure,.warn{color:var(--warn)}
+button{font:inherit;width:100%;min-height:2.8rem;margin-top:.5rem;border-radius:8px;border:1px solid var(--line);background:transparent;color:var(--fg);cursor:pointer}
+button.main{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+button:disabled{opacity:.45;cursor:default}
+input[type=file]{width:100%;font:inherit;color:var(--fg)}
+progress{width:100%;height:1rem;accent-color:var(--accent)}
+dl{display:grid;grid-template-columns:auto 1fr;gap:.2rem .8rem;margin:.4rem 0}
+dt{color:var(--mute)}dd{margin:0;overflow-wrap:anywhere}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>Dryer update</h1>
+
+<p id="lost" class="failed" role="alert" hidden>Can't reach the ESP32. Trying again. An update that has started carries on without this page.</p>
+
+<section>
+  <h2>Dryer firmware</h2>
+  <p id="dryer">&hellip;</p>
+</section>
+
+<section>
+  <h2>Now</h2>
+  <p id="state" aria-live="polite">&hellip;</p>
+  <progress id="bar" max="100" value="0" hidden></progress>
+  <p id="why" class="mute" hidden></p>
+  <button id="cancel" hidden>Cancel</button>
+</section>
+
+<section id="resultbox" hidden>
+  <h2>Last result</h2>
+  <p id="result" role="status"></p>
+</section>
+
+<section id="pick">
+  <h2>1. Choose an update file</h2>
+  <p class="mute">The <b>.fpup</b> file made for this dryer. Choosing it only checks it; nothing is installed.</p>
+  <input id="file" type="file" accept=".fpup">
+  <p id="uploadmsg" role="alert" hidden></p>
+</section>
+
+<section id="checked" hidden>
+  <h2>2. Check, then install</h2>
+  <dl><dt>Version</dt><dd id="fver"></dd><dt>Size</dt><dd id="fsize"></dd><dt>Check</dt><dd class="ok">The file is complete and undamaged</dd></dl>
+  <p id="relearn" class="warn" hidden></p>
+  <button id="install" class="main">Install</button>
+  <div id="confirm" hidden>
+    <p><b>Install this firmware on the dryer?</b></p>
+    <p class="mute">Both chambers must be off and cool. Keep the dryer powered until this page says it has finished, about three minutes. The dryer's screen may go blank or freeze.</p>
+    <button id="yes" class="main">Yes, install it</button>
+    <button id="no">No, not now</button>
+  </div>
+  <p id="installmsg" class="failed" role="alert" hidden></p>
+</section>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+let st = null, busy = false, confirming = null;
+
+function show(el, on) { $(el).hidden = !on; }
+function say(el, text, cls) { $(el).textContent = text || ""; if (cls !== undefined) $(el).className = cls; show(el, !!text); }
+
+const WHY = {
+  2: "Choose a file to install it, or press Cancel to start the dryer normally. It starts by itself after a few minutes.",
+  3: "Choose a file to install (for example the previous one), or press Cancel to start the current firmware anyway.",
+  4: "The dryer can't run until a file is installed. It will wait as long as it takes."
+};
+
+function draw() {
+  $("dryer").textContent = st.dryer || "Not seen since the ESP32 started. It shows when the dryer next starts.";
+  $("state").textContent = st.text;
+  const running = ["settle","ask","hello","begin","data","finish","install","wait_new","trial"].includes(st.phase);
+  show("bar", running);
+  if (st.phase === "data") $("bar").value = st.progress;
+  else if (running && ["finish","install","wait_new","trial"].includes(st.phase)) $("bar").removeAttribute("value");
+  else $("bar").value = 0;
+  say("why", st.phase === "found" ? WHY[st.waiting] : st.phase === "data" ? st.progress + " %" : "");
+  show("cancel", st.can_cancel && st.phase !== "idle" && st.phase !== "done" && st.phase !== "failed");
+  show("resultbox", !!st.message);
+  say("result", st.message, st.result);
+  show("pick", st.can_upload);
+  const f = st.file;
+  show("checked", !!f && st.can_install);
+  if (f) {
+    $("fver").textContent = f.version || "(no version text)";
+    $("fsize").textContent = Math.round(f.size / 102.4) / 10 + " KB";
+    const sides = ["", "the left heater", "the right heater", "both heaters"][f.relearn];
+    say("relearn", sides ? "After installing, run a new learning run for " + sides + ". The saved limit from before is kept; the update does not change it by itself." : "");
+  }
+  if (confirming && (!f || f.crc !== confirming || !st.can_install)) confirming = null;
+  show("confirm", !!confirming);
+  show("install", !confirming);
+}
+
+async function refresh() {
+  try {
+    const r = await fetch("/dryer/status", {cache: "no-store"});
+    if (!r.ok) throw new Error(r.status);
+    st = await r.json();
+    show("lost", false);
+    draw();
+  } catch (e) { show("lost", true); }
+}
+
+async function post(url, body) {
+  const headers = {"X-Dryer": "dryer"};
+  if (body) headers["Content-Type"] = "application/octet-stream";
+  try {
+    const r = await fetch(url, {method: "POST", headers, body});
+    if (r.status === 401) return "The login wasn't accepted. Reload the page and log in again.";
+    const j = await r.json();
+    return j.ok ? "" : j.error;
+  } catch (e) { return "Couldn't reach the ESP32. Check the Wi-Fi and try again."; }
+}
+
+$("file").addEventListener("change", async () => {
+  const file = $("file").files[0];
+  if (!file) return;
+  say("installmsg", "");
+  if (file.size < 68 || file.size > 47168) {
+    say("uploadmsg", "This isn't a dryer update file: it is the wrong size. Choose the .fpup file, not the .bin.", "failed");
+    $("file").value = "";
+    return;
+  }
+  say("uploadmsg", "Checking the file\u2026", "mute");
+  confirming = null;
+  $("file").disabled = true;
+  await refresh();
+  const error = await post("/dryer/upload", file);
+  $("file").disabled = false;
+  $("file").value = "";
+  say("uploadmsg", error, "failed");
+  await refresh();
+});
+
+$("install").addEventListener("click", () => { confirming = st && st.file && st.file.crc; say("installmsg", ""); draw(); });
+$("no").addEventListener("click", () => { confirming = null; draw(); });
+$("yes").addEventListener("click", async () => {
+  const crc = confirming;
+  confirming = null;
+  if (!crc || busy) return;
+  busy = true;
+  say("installmsg", await post("/dryer/install?crc=" + crc));
+  busy = false;
+  await refresh();
+});
+$("cancel").addEventListener("click", async () => {
+  say("installmsg", await post("/dryer/cancel"));
+  await refresh();
+});
+
+(async function loop() {
+  for (;;) {
+    await refresh();
+    await new Promise(r => setTimeout(r, 1000));
+  }
+})();
+</script>
+</body>
+</html>

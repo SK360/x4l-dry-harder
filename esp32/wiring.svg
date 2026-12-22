@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 440" font-family="Helvetica,Arial,sans-serif" font-size="17" fill="#222">
+<title>Wiring between the dryer board and the ESP32</title>
+<rect width="860" height="440" fill="#fff"/>
+<rect x="30" y="30" width="270" height="180" rx="10" fill="#f1efe8" stroke="#666"/>
+<text x="50" y="62" font-size="20" font-weight="bold">J26 header</text>
+<text x="50" y="100">TX (square pad)</text><text x="50" y="140">RX</text><text x="50" y="180">GND</text>
+<rect x="30" y="250" width="270" height="160" rx="10" fill="#eeedfd" stroke="#554db0"/>
+<text x="50" y="282" font-size="20" font-weight="bold">U7 regulator</text>
+<text x="50" y="318">Tab and middle leg: 5 V</text><text x="50" y="350">Right leg: ground</text>
+<text x="50" y="382" fill="#a32020" font-weight="bold">Left leg: 12 V, don't use</text>
+<rect x="590" y="30" width="240" height="380" rx="10" fill="#e2f4ed" stroke="#16705a"/>
+<text x="610" y="62" font-size="20" font-weight="bold">ESP32</text>
+<text x="610" y="100">GPIO20 (D7), receive</text><text x="610" y="140">GPIO21 (D6), send</text><text x="610" y="180">GND</text>
+<text x="610" y="318">5V</text><text x="610" y="346" font-size="14">+ 100 to 220 µF to GND</text>
+<text x="610" y="382" font-size="14" fill="#a32020">No USB-C while wired</text>
+<g stroke-width="4" fill="none">
+<path d="M300 94H590" stroke="#2f7fd6"/><path d="M300 134H590" stroke="#d0552b"/>
+<path d="M300 174H590" stroke="#444"/><path d="M300 312H590" stroke="#dc4040"/></g>
+<g fill="#fff" stroke-width="3"><rect x="405" y="83" width="80" height="22" rx="4" stroke="#2f7fd6"/><rect x="405" y="123" width="80" height="22" rx="4" stroke="#d0552b"/></g>
+<g font-size="14" text-anchor="middle"><text x="445" y="99">1 kΩ</text><text x="445" y="139">1 kΩ</text></g>
+</svg>

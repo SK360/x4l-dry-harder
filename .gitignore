@@ -1,0 +1,15 @@
+# The Faux Pi kit, fetched by get_kit.py. It also holds your dryer's backups
+/kit/
+
+# Firmware, backups and personal files: never commit these
+*.bin
+!/wireless/updater.bin
+*.fpup
+backups/
+secrets.yaml
+.esphome/
+
+__pycache__/
+*.pyc
+.DS_Store
+.venv*/
