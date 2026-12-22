@@ -8,7 +8,15 @@ python3 dryer.py setup
 export DRYER_BACKUP=/path/to/MY_FACTORY_BACKUP.bin
 ```
 
-`DRYER_BACKUP` must be the unmodified factory backup. You also need clang. On Apple silicon and ARM Linux, pip has to build keystone itself, which needs cmake. ESPHome 2026.12.2 built the ESP32 side.
+`DRYER_BACKUP` must be the unmodified factory backup. You also need clang. ESPHome 2026.12.2 built the ESP32 side.
+
+On Apple silicon and ARM Linux, pip has to build keystone itself. If you then see "fail to load the dynamic library", do it this way:
+
+```bash
+export PATH="$PWD/.venv/bin:$PATH"
+pip install "cmake<4" setuptools wheel
+pip install --force-reinstall --no-cache-dir --no-deps --no-build-isolation keystone-engine==0.9.2
+```
 
 `build.py` writes an image without a dryer: `.venv/bin/python build.py out.bin --build learned`.
 
