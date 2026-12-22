@@ -4,7 +4,7 @@ Every version so far has run on one dryer only. The version is in the [dryer's s
 
 | Date (2026) | Version | What changed |
 |---|---|---|
-| 22 December | **1.0** | Reports itself as `X4L Dry Harder 1.0` instead of `FauxPi V8.8(b) ...`. Nothing else changed. **Not on a real dryer yet** |
+| 22 December | **1.0** | Reports itself as `X4L Dry Harder 1.0` instead of `FauxPi V8.8(b) ...`. Nothing else changed. Installed over Wi-Fi |
 | 21 December | `+hl41+wl1` | Reports its version on request. Installed over Wi-Fi |
 | 21 December | `+hl41`, with updater | Wireless updates |
 | 21 December | `+hl41` | Learning leaves a gap below the cutoff, and each repeat cutout lowers the limit by at least 1 °C. Before this, the right heater cut out five times in 11 minutes |
