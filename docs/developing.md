@@ -29,6 +29,8 @@ The heater limit works without an ESP32, but it shares a timer, memory and start
 
 `base/`, the emulator and part of `flash/` came from Faux Pi, and their headers say so. They are maintained here now. [For the Faux Pi developer](for-faux-pi.md) explains how to take our parts the other way.
 
+[How it was made](how-it-was-made.md) explains each part from the inside.
+
 ## Change the firmware
 
 Assembled and compiled code is stored in `base/compiled.json`, so users need no assembler. After you change any assembly or `update_command.c`:
@@ -82,6 +84,7 @@ They run the whole firmware in an emulator, without a dryer. Each accepts test n
 | `python tests/test_status.py` | Status output |
 | `python tests/test_commands.py` | Serial commands |
 | `python tests/test_heater_limit.py` | Heater limit |
+| `python tests/test_model.py` | The plain Python version of the heater limit against the real code. 15 seconds |
 | `python tests/test_learn.py` | Learned limit, including 26 cutouts recorded on a real dryer. The slowest |
 | `python tests/test_updater.py` | Updater, with sampled power cuts. Add `full` for every power cut |
 | `python tests/test_update_command.py` | Update and version commands |
@@ -126,7 +129,7 @@ After any assembly change, also run `verify_asm.check()` in `base/` on the new c
 
 ```
 You are working on X4L: Dry Harder, custom firmware for the Creality SpacePi X4L dryer.
-Read README.md, docs/developing.md and docs/heater-limit.md, then the comments at the top
+Read README.md, docs/developing.md and docs/how-it-was-made.md, then the comments at the top
 of firmware/dryer_status.py and firmware/dryer_control.py.
 
 Before editing, run setup, build the existing firmware and match the checksums in

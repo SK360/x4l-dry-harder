@@ -4,6 +4,8 @@ Thank you for Faux Pi. This project started from it. Everything here is MIT lice
 
 This page is written for you and for an AI agent working in your repo. It was checked against Faux Pi V8.8(b), commit `501946c`, on 22 December 2026.
 
+**Two ways to use it.** This page covers copying our code into your kit. To understand a feature or write your own version, read [How it was made](how-it-was-made.md): the hooks, the factory addresses, the formulas, the reasons and our mistakes.
+
 ## What might be useful
 
 | Feature | Needs | Effort | Tested on a real dryer |
@@ -82,6 +84,7 @@ If you add a hook or use more flash, update `OUR_SITES` and `OUR_SPACE` in `dry_
 ### Status output
 
 - **What it does:** prints temperatures, humidity, heater power and time left on J26 every 2 seconds.
+- **How it was made:** [Status output](how-it-was-made.md#status-output)
 - **Files:** `firmware/dryer_status.py`. [Format](serial-commands.md)
 - **Why take it:** it makes test reports much easier. A tester can log a whole run with a USB serial adapter.
 - **Uses:** the 1-second tick at `0x08004726`, flash `0x08007C00`–`7D7F`, and it replaces the start-up text.
@@ -89,23 +92,26 @@ If you add a hook or use more flash, update `OUR_SITES` and `OUR_SPACE` in `dry_
 ### Serial commands
 
 - **What it does:** changes settings and starts or stops drying from J26.
+- **How it was made:** [Serial commands](how-it-was-made.md#serial-commands)
 - **Files:** `firmware/dryer_control.py`. [Commands](serial-commands.md)
 - **Watch out for:** it can switch a heater on without anyone at the dryer. The firmware's own limits and fault checks still apply.
 
 ### Learned heater limit
 
 - **What it does:** finds the temperature where each heater cuts out, then holds it just below. It can only lower heater power.
-- **Files:** the same `firmware/dryer_control.py`. [How it works](heater-limit.md)
+- **How it was made:** [Heater limit](how-it-was-made.md#heater-limit), [learning](how-it-was-made.md#learning-the-limit) and the [screen menu](how-it-was-made.md#screen-menu). There is a [plain Python version](../tests/heater_limit_model.py) to port from
+- **Files:** the same `firmware/dryer_control.py`. [How to use it](heater-limit.md)
 - **On the dryer:** SET a third time in your `CAL` screen opens a menu. Pressing it twice is still your calibration.
 - **Before you ship it:** confirm the cutouts on your own dryer with a power meter, then do a learning run and a check on each side. Ours are the only two heaters it has seen.
-- **The serial code comes with it,** because they share a timer, memory and the start and stop code. It works with nothing connected to J26. Get both working before you try to separate them.
+- **The serial code comes with it,** because they share a timer, memory and the start and stop code. It works with nothing connected to J26. Get both working before you try to separate them. [What separating them takes](how-it-was-made.md#the-heater-limit-without-the-serial-commands)
 
 If your heaters never cut out, learning ends with `nonE`, no limit is set and the dryer behaves as it does now.
 
 ### Wireless updates
 
 - **What it does:** installs new firmware over Wi-Fi through an ESP32.
-- **Files:** `wireless/` and `esp32/`. [How it works](wireless-updates.md)
+- **How it was made:** [Wireless updates](how-it-was-made.md#wireless-updates) and the [ESP32](how-it-was-made.md#esp32)
+- **Files:** `wireless/` and `esp32/`. [How to use it](wireless-updates.md)
 - **We'd hold this one back.** Recovery from a failed update has only been tested in the emulator.
 
 ## Things we noticed in your kit
@@ -124,8 +130,8 @@ From your `CONTRIBUTING.md`: no Creality firmware in the repo, every patch check
 You are adding one feature from X4L: Dry Harder to the Faux Pi kit.
 Faux Pi is in this folder. X4L: Dry Harder is in ../x4l-dry-harder.
 
-Read ../x4l-dry-harder/docs/for-faux-pi.md first, then that feature's own guide, then
-"Rules" and "Traps" in ../x4l-dry-harder/docs/developing.md.
+Read these in ../x4l-dry-harder/docs first: for-faux-pi.md, the feature's section in
+how-it-was-made.md, then "Rules" and "Traps" in developing.md.
 
 1. Run build.py --onto on an image this kit made, and check the checksums in developing.md.
 2. Apply docs/for-faux-pi.patch, then follow "Add a feature to your kit".

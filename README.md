@@ -107,6 +107,7 @@ On our dryer, learning took 13 minutes on the left and 25 on the right. Each che
 | [Home Assistant](docs/home-assistant.md) | Fitting the ESP32 |
 | [Wireless updates](docs/wireless-updates.md) | Updating over Wi-Fi |
 | [Serial commands](docs/serial-commands.md) | Controlling the dryer from your own device |
+| [How it was made](docs/how-it-was-made.md) | A technical breakdown of every feature, for adding one to your own firmware |
 | [Developing](docs/developing.md) | The code, tests, rules and an AI agent prompt |
 | [For the Faux Pi developer](docs/for-faux-pi.md) | Taking any of these features into Faux Pi |
 | [Findings](docs/findings.md) | What we learned about the dryer and its factory firmware |
