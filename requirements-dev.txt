@@ -1,0 +1,7 @@
+# To change the firmware and run the emulator tests. Also needs clang.
+# keystone-engine has no ready-made package for Apple silicon or ARM Linux: pip builds it there, which needs cmake.
+-r requirements.txt
+keystone-engine==0.9.2
+setuptools
+unicorn==2.1.4
+pyelftools

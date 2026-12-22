@@ -60,7 +60,7 @@ HEATER LIMIT (apply(img, hl=True) only; boot line ends "+hl32")
 
 HOW THE COMMANDS WORK
   T, H, A and M call the panel's own screen routines (temperature 0x08005300, time 0x08005504
-  with the kit's Always On wrapper, material 0x0800498C), feeding them UP/DOWN key events from
+  with the base's Always On wrapper, material 0x0800498C), feeding them UP/DOWN key events from
   here instead of the touch keys, with the chosen chamber selected only for that call. Every
   limit, rounding rule and Always On rule is the panel's. The settings record is saved to flash
   once per command (the panel saves on every key press).
@@ -72,8 +72,8 @@ RECEIVING
   enables USART0's receiver and its DMA request but sets up no channel). Checked every 100 ms,
   at most one command per check.
 
-Hooks (factory/kit bytes -> patched):
-  0x08004752  bl 0x08007308 (kit UI tick)    -> bl cmd_ui   (calls 0x08007308 first)
+Hooks (factory/base bytes -> patched):
+  0x08004752  bl 0x08007308 (base UI tick)   -> bl cmd_ui   (calls 0x08007308 first)
   0x08005B94  push.w {r4-r11, lr} (key scan) -> b.w ks_hook (returns the command's key event)
   0x08004DE4  cmp r0, #0; itt eq (save)      -> b.w sv_hook (holds saves until the command ends)
   hl only:
@@ -86,8 +86,8 @@ Also replaces the boot line (factory "Software version: V0.1.2, Date:Nov 14 2025
 import os, struct, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..'))
-import build  # noqa: E402,F401  (finds the kit and our other folders)
-from keystone import Ks, KS_ARCH_ARM, KS_MODE_THUMB
+import build  # noqa: E402,F401  (finds our other folders)
+import compiled
 import oscal_build as ob
 import dryer_status as us
 
@@ -254,8 +254,8 @@ HL5_RUNMAX = 7200         # seconds: a calibration run that ends neither way giv
 HL5_WIN  = 15             # ticks (100 ms): a third SET this soon after the menu opened air calibration
 HL5_IDLE = 100            # ticks: the choice screen closes after 10 s without a key
 HL5_TMP  = 50             # ticks: start / refusal messages
-KIT_CS   = 0x20001800     # kit on-screen calibration state: +4 state (3 = calibrating) +6 chamber +0x12 tick
-KIT_DH_GO = 0x080076D8    # kit screen hook's last branch (b.w 0x08002F6E): learn builds overlay messages here
+KIT_CS   = 0x20001800     # base on-screen calibration state: +4 state (3 = calibrating) +6 chamber +0x12 tick
+KIT_DH_GO = 0x080076D8    # base screen hook's last branch (b.w 0x08002F6E): learn builds overlay messages here
 LCD_SEND = 0x08002F6E
 KEY_EV   = 0x20000553     # key event latch (1 chamber, 2 up, 4 down, 8 set); the scan returns it to every
                           # caller until the 100 ms tick clears it, so a press used here is cleared at once
@@ -2325,14 +2325,13 @@ def image_maxc(img):
     return img[a]
 
 def assemble(maxc, hl=False):
-    ks = Ks(KS_ARCH_ARM, KS_MODE_THUMB)
     asm = asm_text(maxc, hl)
     names = LABELS + (HL_LABELS if hl else ()) + (('disp_ov',) if hl and LEARN else ())
     tail = "\n.align 2\n" + "".join(f".word {n}\n" for n in names)
-    full = bytes(ks.asm(asm + tail, CODE)[0])
+    full = compiled.asm(asm + tail, CODE)
     tab = struct.unpack(f'<{len(names)}I', full[-4 * len(names):])
     labels = {n: v & ~1 for n, v in zip(names, tab)}
-    code = ob.fix_abs_branches(bytes(ks.asm(asm, CODE)[0]), CODE, asm)
+    code = ob.fix_abs_branches(compiled.asm(asm, CODE), CODE, asm)
     return code, labels, asm
 
 def strings(hl=False):
@@ -2425,7 +2424,7 @@ def apply(img, hl=False, limits=(0, 0), learn=False, preload=None):
         if preload:
             r = hl4_record(*preload) if isinstance(preload[0], (tuple, list)) else hl4_record(preload)
             img[p:p + len(r)] = r
-        a = KIT_DH_GO - 0x08000000                 # screen messages: the kit screen hook's last branch
+        a = KIT_DH_GO - 0x08000000                 # screen messages: the base screen hook's last branch
         assert bytes(img[a:a + 4]) == ob.enc_branch(KIT_DH_GO, LCD_SEND, False), img[a:a + 4].hex()
         img[a:a + 4] = ob.enc_branch(KIT_DH_GO, labels['disp_ov'], False)
     set_learn(False)

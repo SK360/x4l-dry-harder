@@ -15,7 +15,7 @@ The factory firmware aims the heater at the setting + 30 °C while warming up. A
 No ESP32 is needed. The same choices are buttons in [Home Assistant](home-assistant.md).
 
 1. Hold **UP** and **DOWN** for about 2 seconds, until CAL blinks.
-2. Press **SET** three times. (Twice is still Faux Pi's air calibration.)
+2. Press **SET** three times. (Twice is the [temperature calibration](using.md#calibrate-the-temperature).)
 3. Pick with **UP** and **DOWN**, then press **SET**. The chamber key, or 10 seconds without a key, leaves.
 
 | Choice | What happens | Result |
@@ -84,4 +84,4 @@ The 24 seconds matter: with 16, the rule missed all 26 recorded cutouts.
 
 ## If learning doesn't suit a heater
 
-Set the line by hand, with the command `Z` or from Home Assistant. Or build with `limit` and set a fixed limit with the command `C`. On our dryer a fixed target of 122 °C worked on the right. The left needed to rise with the air, from 114 °C below 87 °C air to 120 °C near 100 °C.
+Set the line by hand, with the command `Z` or from Home Assistant. Or install with `python3 dryer.py flash --build limit` and set a fixed limit with the command `C`. On our dryer a fixed target of 122 °C worked on the right. The left needed to rise with the air, from 114 °C below 87 °C air to 120 °C near 100 °C.

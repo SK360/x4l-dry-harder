@@ -1,16 +1,16 @@
 # X4L: Dry Harder - MIT license (see LICENSE)
-"""python test_flashing.py       Needs DFK_FACTORY (see docs/developing.md). The flashing tool keeps the dryer's
+"""python test_flashing.py       Needs DRYER_BACKUP (see docs/developing.md). The flashing tool keeps the dryer's
 learned heater lines, on-screen points and settings (no dryer needed: the ST-Link session is replaced)."""
-import contextlib, io, os, re, struct, sys, types
+import contextlib, io, os, re, struct, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..'))
 import build
-import fauxpi, mkimg, oscal, setmax, dryer_control as uc
+import flasher, mkimg, oscal, setmax, dryer_control as uc
 load = lambda name, maxc=100: bytearray(build.image(name, maxc))
 OFF, END = 0x1E800, 0x1F000
 SET = 0x1F800
 SEEN = {}                                   # last write: dryer reads, printed text
-def write(image, dryer, tmp):
+def write(image, dryer, tmp, keep=True):
     """Run 'write' on a pretend dryer; returns its flash afterwards."""
     chip = {'f': bytes(dryer)}
     SEEN['reads'] = 0
@@ -21,10 +21,10 @@ def write(image, dryer, tmp):
             if c.startswith('savemem'): open(q.group(1), 'wb').write(chip['f'])
             if c.startswith('load'): chip['f'] = open(q.group(1), 'rb').read()
         return done()
-    fauxpi.session = session; open(tmp, 'wb').write(image)
+    flasher.session = session
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
-        assert fauxpi.cmd_write(types.SimpleNamespace(image=tmp, calibrate=None, yes=True)) == 0
+        assert flasher.write(bytes(image), 'test', keep=keep, yes=True)
     SEEN['text'] = out.getvalue()
     return chip['f']
 def run(tmp):
@@ -43,18 +43,18 @@ def run(tmp):
 def record(unit, left, right):
     """A valid settings record: non-default auto-start, humidity, preset and time."""
     d = bytes((unit, 1, 35, left, 7, 9, 0, 45, right, 3, 12, 0))
-    return d + struct.pack('<I', fauxpi.firmware_crc(d))
+    return d + struct.pack('<I', flasher.firmware_crc(d))
 def with_settings(flash, rec):
     f = bytearray(flash); f[SET:] = b'\xff' * (len(f) - SET); f[SET:SET + len(rec)] = rec; return f
 def settings(tmp):
-    plain90, plain100, os90 = bytearray(mkimg.kit_percal()), bytearray(mkimg.kit_percal()), load('onscreen', 90)
+    plain90, plain100, os90 = bytearray(mkimg.with_percal()), bytearray(mkimg.with_percal()), load('base', 90)
     setmax.apply(plain100, 100)
-    os100 = load('onscreen')
-    assert not any(oscal.is_patched(i) or fauxpi.LEARN_TAG in i for i in (plain90, plain100))
+    os100 = load('base')
+    assert not any(oscal.is_patched(i) or flasher.LEARN_TAG in i for i in (plain90, plain100))
     hl4, fac = load('learned'), load('factory')
-    real = with_settings(load('onscreen'), record(0, 100, 40))   # a dryer in use: left 100 C, right 40 C
+    real = with_settings(load('base'), record(0, 100, 40))   # a dryer in use: left 100 C, right 40 C
     for f in (fac, real):                                   # the CRC is the firmware's own
-        assert fauxpi.firmware_crc(f[SET:SET + 12]) == struct.unpack('<I', f[SET + 12:SET + 16])[0]
+        assert flasher.firmware_crc(f[SET:SET + 12]) == struct.unpack('<I', f[SET + 12:SET + 16])[0]
     def kept(image, dryer):
         r = write(image, dryer, tmp)
         assert SEEN['reads'] == 1, SEEN
@@ -67,7 +67,7 @@ def settings(tmp):
         assert write(image, dryer, tmp)[SET:] == image[SET:], "image's settings changed"
         if not oscal.is_patched(image): assert write(image, dryer, tmp) == bytes(image), "image changed"
         assert why in SEEN['text'], SEEN
-    # 1: every kind of kit image keeps them, C and F, with or without on-screen / learned builds
+    # 1: every kind of image keeps them, C and F, with or without on-screen / learned builds
     for image in (plain100, os100, hl4):
         assert image[SET:] != real[SET:]
         kept(image, real)
@@ -83,8 +83,7 @@ def settings(tmp):
         not_kept(plain90, bad, 'No valid settings')
     # 3: factory restore is byte exact and doesn't even read the dryer
     assert write(fac, good, tmp) == bytes(fac) and SEEN['reads'] == 0, "factory restore changed"
-    named = os.path.join(os.path.dirname(tmp), 'MY_FACTORY_BACKUP.bin')    # even an odd one with a raised maximum
-    assert write(plain100, good, named) == bytes(plain100) and SEEN['reads'] == 0, "backup file changed"
+    assert write(plain100, good, tmp, keep=False) == bytes(plain100) and SEEN['reads'] == 0, "backup file changed"
     # 4: a temperature the image doesn't allow, or an unknown maximum
     not_kept(plain90, real, '100 C is above')
     not_kept(plain90, with_settings(fac, record(0, 50, 91)), '91 C is above')
@@ -103,8 +102,8 @@ def settings(tmp):
     assert SEEN['reads'] == 1 and "Keeping the dryer's learned heater lines" in SEEN['text'], SEEN
     print('PASS settings')
 def points(tmp):
-    """Every build of ours keeps saved on-screen points, and step 3 rebuilds the factory code from it."""
-    import check_backup as cb
+    """Every build of ours keeps saved on-screen points, and a backup rebuilds the factory code from it."""
+    import factory as cb
     body = struct.pack('<I', oscal.REC_MAGIC) + bytes(oscal.REC_LEN - 8)
     page = (body + struct.pack('<I', oscal._crc(body))).ljust(0x800, b'\xff')
     assert oscal.read_points(page) is not None

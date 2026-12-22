@@ -1,10 +1,10 @@
 # X4L: Dry Harder - builds every firmware image from your own factory backup. MIT license (see LICENSE)
-"""python build.py OUT.bin [--build full] [--backup MY_FACTORY_BACKUP.bin] [--max 100]
+"""python build.py OUT.bin [--build full] [--backup MY_FACTORY_BACKUP.bin] [--max 100] [--onto IMAGE.bin]
 
-Builds a finished 128 KB image from your own dryer's factory backup (the kit's backup step makes
-it; or set DFK_FACTORY). Nothing is flashed and no dryer is needed. Each build includes the one before:
+For developers: "dryer.py flash" builds and installs in one go. This only writes a finished 128 KB image.
+No dryer is needed. Each build includes the one before:
 
-  onscreen   the kit's own on-screen calibration build, nothing of ours
+  base       100 C maximum, on-screen calibration and Always On (from Faux Pi)
   status     + readings on the serial header
   commands   + serial commands
   limit      + heater limit you set yourself
@@ -12,42 +12,60 @@ it; or set DFK_FACTORY). Nothing is flashed and no dryer is needed. Each build i
   full       learned + the update command + the wireless updater          (default)
   factory    the backup, unchanged
 
-Needs: python get_kit.py, pip install -r requirements.txt, and clang (for "full" only).
+--onto adds our parts to an image Faux Pi's own kit made (its MY_MOD_..C.bin) instead of our base.
+--recompile makes the stored code in base/compiled.json again. Needs requirements-dev.txt and clang.
 """
 import argparse, functools, os, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
-if not os.path.exists(os.path.join(HERE, 'kit', 'tools', 'dry_harder.py')):
-    sys.exit("The Faux Pi kit isn't here yet. Run:  python get_kit.py")
-for p in ('kit/tools', 'kit/dev', 'firmware', 'wireless'):
+for p in ('base', 'flash', 'firmware', 'wireless', 'tests/emulator', 'tests'):
     p = os.path.join(HERE, *p.split('/'))
     if p not in sys.path: sys.path.insert(0, p)
-BUILDS = ('factory', 'onscreen', 'status', 'commands', 'limit', 'learned', 'full')
+BUILDS = ('factory', 'base', 'status', 'commands', 'limit', 'learned', 'full')
+MAXIMUMS = (90, 95, 100)
+
+def base_image(maxc):
+    import mkimg, percal, setmax
+    img = bytearray(mkimg.oscal(mkimg.base_from_percal(percal.read_values())))
+    if maxc != 90: setmax.apply(img, maxc)
+    return bytes(img)
+
+def add(name, base):
+    """Our parts on top of a base image (bytes)."""
+    if name == 'base': return base
+    import dryer_status as us, dryer_control as uc
+    status = bytes(us.apply(base))
+    if name == 'status': return status
+    how = {'commands': {}, 'limit': dict(hl=True)}.get(name, dict(hl=True, learn=True))
+    img = bytes(uc.apply(status, **how))
+    if name != 'full': return img
+    import update_command as ac, build_updater as bu
+    with open(os.path.join(HERE, 'wireless', 'updater.bin'), 'rb') as f: updater = f.read()
+    return bu.add_updater(ac.add_command(img), updater)
 
 @functools.lru_cache(None)
 def image(name='full', maxc=100):
-    """One finished image as bytes. Reads the factory backup named by DFK_FACTORY."""
-    import mkimg, percal, setmax
-    if name == 'factory': return bytes(mkimg.FAC)
-    if name == 'onscreen':
-        img = bytearray(mkimg.oscal(mkimg.base_from_percal(percal.read_values())))
-        if maxc != 90: setmax.apply(img, maxc)
-        return bytes(img)
-    import dryer_status as us, dryer_control as uc
-    if name == 'status': return bytes(us.apply(image('onscreen', maxc)))
-    if name == 'full':
-        import update_command as ac, build_updater as bu
-        with open(os.path.join(HERE, 'wireless', 'updater.bin'), 'rb') as f: updater = f.read()
-        return bu.add_updater(ac.add_command(image('learned', maxc)), updater)
-    how = {'commands': {}, 'limit': dict(hl=True), 'learned': dict(hl=True, learn=True)}[name]
-    return bytes(uc.apply(image('status', maxc), **how))
+    """One finished image as bytes, from the factory backup named by DRYER_BACKUP."""
+    import mkimg
+    return bytes(mkimg.FAC) if name == 'factory' else add(name, base_image(maxc))
 
 if __name__ == '__main__':
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    a.add_argument('out'); a.add_argument('--build', choices=BUILDS, default='full')
-    a.add_argument('--backup'); a.add_argument('--max', type=int, choices=(90, 95, 100), default=100)
-    a = a.parse_args()
-    if a.backup: os.environ['DFK_FACTORY'] = a.backup
+    a.add_argument('out', nargs='?'); a.add_argument('--build', choices=BUILDS, default='full')
+    a.add_argument('--backup'); a.add_argument('--max', type=int, choices=MAXIMUMS, default=100); a.add_argument('--onto')
+    a.add_argument('--recompile', action='store_true')
+    p = a; a = p.parse_args()
+    if not a.out and not a.recompile: p.error('name the file to write')
+    if a.backup: os.environ['DRYER_BACKUP'] = a.backup
+    if a.recompile:
+        import compiled
+        compiled.forget()
+        for m in MAXIMUMS:
+            for b in BUILDS[1:]: image(b, m)
+        print(compiled.save(), "pieces of code in", compiled.FILE)
+        if not a.out: sys.exit()
     import hashlib
-    img = image(a.build, a.max)
+    if a.onto:
+        with open(a.onto, 'rb') as f: img = add(a.build, f.read())
+    else: img = image(a.build, a.max)
     with open(a.out, 'wb') as f: f.write(img)
     print(f"{a.out}: {a.build}, {len(img)} bytes, sha256 {hashlib.sha256(img).hexdigest()}")

@@ -222,7 +222,7 @@ const char *UpdaterCore::upload_end(uint32_t now) {
   if (this->upload_gap_ || this->buf_got_ != this->buf_total_) {
     bad = "The upload was interrupted. Try again.";
   } else if (memcmp(h, "FPUP", 4) || h[4] != 1 || h[5] != 0 || h[6] != 64 || h[7] != 0) {
-    bad = "This isn't a dryer update file (or it is from a newer kit than this ESP32).";
+    bad = "This isn't a dryer update file (or it is from a newer version than this ESP32).";
   } else if (get32(h + 60) != fw_crc(h, 60) || h[55] != 0) {
     bad = "The file is damaged (its header doesn't match). Make it again.";
   } else {

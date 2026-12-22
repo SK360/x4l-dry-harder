@@ -16,3 +16,9 @@ Every version so far has run on one dryer only. The version is at the end of the
 | 10 December | `+ctl` | Serial commands |
 | 10 December | `+stat` | Status output |
 | 9 December | | Starting point: Faux Pi V8.8(b) at 100 °C |
+
+## Project
+
+| Date (2026) | What changed |
+|---|---|
+| 22 December | Stands alone: `dryer.py` sets up, backs up, flashes and restores without the Faux Pi kit. The firmware is unchanged |

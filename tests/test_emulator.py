@@ -1,6 +1,6 @@
 # X4L: Dry Harder - tests of emu_boot.py (the emulator for updater tests)
-"""python test_emulator.py [names]        Needs DFK_FACTORY (your factory backup)
-(default: the folder DFK_FACTORY is in).  Small Thumb programs stand in for an updater."""
+"""python test_emulator.py [names]        Needs DRYER_BACKUP (your factory backup)
+(default: the folder DRYER_BACKUP is in).  Small Thumb programs stand in for an updater."""
 import os, re, struct, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, '..')]

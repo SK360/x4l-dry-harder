@@ -3,13 +3,14 @@
 ## Set up
 
 ```bash
-python get_kit.py
-python -m venv .venv
-.venv/bin/pip install -r requirements.txt
-export DFK_FACTORY=/path/to/MY_FACTORY_BACKUP.bin
+python3 dryer.py setup
+.venv/bin/pip install -r requirements-dev.txt
+export DRYER_BACKUP=/path/to/MY_FACTORY_BACKUP.bin
 ```
 
-`DFK_FACTORY` must be the unmodified factory backup. The wireless parts also need clang. ESPHome 2026.12.2 built the ESP32 side.
+`DRYER_BACKUP` must be the unmodified factory backup. You also need clang. On Apple silicon and ARM Linux, pip has to build keystone itself, which needs cmake. ESPHome 2026.12.2 built the ESP32 side.
+
+`build.py` writes an image without a dryer: `.venv/bin/python build.py out.bin --build learned`.
 
 ## How it fits together
 
@@ -17,7 +18,7 @@ Everything is a patch on the factory firmware: a few redirected branches, plus n
 
 | `--build` | Adds | Source |
 |---|---|---|
-| `onscreen` | Faux Pi's own 100 °C build with on-screen calibration | `kit/` |
+| `base` | Up to 100 °C, on-screen calibration and Always On, from Faux Pi | `base/` |
 | `status` | Status lines | `firmware/dryer_status.py` |
 | `commands` | Serial commands | `firmware/dryer_control.py` |
 | `limit` | A heater limit you set yourself | same file |
@@ -25,6 +26,19 @@ Everything is a patch on the factory firmware: a few redirected branches, plus n
 | `full` | The update command and the updater | `wireless/` |
 
 The heater limit works without an ESP32, but it shares a timer, memory and start/stop code with the serial commands, so it can't be built without them yet.
+
+`base/`, the emulator and part of `flash/` came from Faux Pi, and their headers say so. They are maintained here now. [For the Faux Pi developer](for-faux-pi.md) explains how to take our parts the other way.
+
+## Change the firmware
+
+Assembled and compiled code is stored in `base/compiled.json`, so users need no assembler. After you change any assembly or `update_command.c`:
+
+```bash
+python build.py --recompile
+python base/make_oscal_module.py      # only after changing oscal_build.py
+```
+
+If you add a hook or use more flash, also update `base/undo.py`. Otherwise `backup` won't recognize a dryer with your build. `updater.c` has its own step: `python wireless/build_updater.py`.
 
 ## Code and memory map
 
@@ -57,11 +71,14 @@ The last two are compiled from C, so another clang version may give different by
 
 ## Tests
 
-They run the whole firmware in Faux Pi's emulator, without a dryer. Each accepts test names, so slow ones can run side by side. All of them one after another take many hours.
+They run the whole firmware in an emulator, without a dryer. Each accepts test names, so slow ones can run side by side. All of them one after another take many hours.
 
 | Command | Covers |
 |---|---|
+| `python tests/test_dryer.py` | `dryer.py` from backup to restore, and every way it must refuse. Uses a fake ST-Link |
 | `python tests/test_flashing.py` | What the flashing tool keeps, and that the backup step recognizes every build |
+| `python tests/test_oscal.py` | On-screen calibration |
+| `python tests/test_alwayson.py`, `test_concurrent.py` | Always On, and both chambers at once |
 | `python tests/test_status.py` | Status output |
 | `python tests/test_commands.py` | Serial commands |
 | `python tests/test_heater_limit.py` | Heater limit |
@@ -71,7 +88,7 @@ They run the whole firmware in Faux Pi's emulator, without a dryer. Each accepts
 | `python tests/test_esp32.py` | ESP32 code against the real updater. Needs ESPHome installed |
 | `python tests/test_emulator.py` | The updater tests' own emulator |
 
-After any assembly change, also run the kit's `verify_asm.check()` on the new code.
+After any assembly change, also run `verify_asm.check()` in `base/` on the new code.
 
 **The emulator checks code, not real heaters.** It never showed a temperature swing that the dryer did, and an early cutout rule passed there but missed all 26 real cutouts. Confirm anything about heat on a dryer.
 
@@ -110,7 +127,7 @@ You are working on X4L: Dry Harder, custom firmware for the Creality SpacePi X4L
 Read README.md, docs/developing.md and docs/heater-limit.md, then the comments at the top
 of firmware/dryer_status.py and firmware/dryer_control.py.
 
-Before editing, run get_kit.py, build the existing firmware and match the checksums in
+Before editing, run setup, build the existing firmware and match the checksums in
 docs/developing.md. Work on one feature at a time. Say what you ran and what it printed.
 Treat emulator results as evidence about code, not about real heaters.
 

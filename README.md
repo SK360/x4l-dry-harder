@@ -5,6 +5,7 @@ Custom firmware features for the **Creality SpacePi X4L** (Space Pi X4 Lite, mod
 | Feature | What it does | State |
 |---|---|---|
 | [Heater limit](docs/heater-limit.md) | Learns the temperature at which each heater cuts itself out, then holds it just below | Works on one dryer |
+| [Higher temperatures](docs/using.md) | Up to 100 °C instead of 75, with calibration on the dryer and an Always On timer. From Faux Pi | Works on one dryer |
 | [Home Assistant](docs/home-assistant.md) | Shows and controls the dryer through a small ESP32 inside it | Works on one dryer |
 | [Serial commands](docs/serial-commands.md) | Lets any device read the dryer and change its settings | Works on one dryer |
 | [Wireless updates](docs/wireless-updates.md) | Installs new firmware over Wi-Fi | **Experimental** |
@@ -15,61 +16,48 @@ Custom firmware features for the **Creality SpacePi X4L** (Space Pi X4 Lite, mod
 
 **This is development work, tested on one dryer.** It changes the firmware of a mains-powered heater and voids the warranty. Use it at your own risk, and stay nearby for the first runs.
 
-## What you need
-
-- The dryer, an ST-Link V2, jumper wires and a multimeter
-- A computer with Python 3.8 to 3.13, git and clang
-- For Home Assistant and wireless updates: an ESP32-C3 and a few parts ([list](docs/home-assistant.md#parts))
-
 ## Install
 
-This project builds on the [Faux Pi](https://github.com/OzarkVigilanceCommittee/Faux-Pi) kit, which `get_kit.py` downloads for you. No firmware is included: every image is made from your own dryer's backup.
+You need the dryer, an ST-Link V2, four jumper wires, a multimeter and a computer with Python. Home Assistant and wireless updates also need an ESP32-C3 and [a few parts](docs/home-assistant.md#parts).
 
-**Before connecting anything, read the safety and wiring parts of the kit's `GUIDE.html`.** The ST-Link's 5V pin destroys the dryer's chip, so it stays unconnected. The dryer stays unplugged from the wall whenever the case is open or the ST-Link is connected.
+**Follow the [install guide](docs/install.md).** It covers opening the dryer, wiring and safety. In short:
 
-1. Get the kit and the Python packages:
+```bash
+python3 dryer.py setup      # once
+python3 dryer.py test       # check the ST-Link and the wires
+python3 dryer.py backup     # save the factory firmware
+python3 dryer.py flash      # build and install
+```
 
-   ```bash
-   python3 get_kit.py
-   python3 -m venv .venv
-   .venv/bin/pip install -r requirements.txt
-   ```
+`python3 dryer.py restore` puts the factory firmware back.
 
-2. Run the kit's menu: `bash kit/fauxpi.sh`, or `kit\Faux Pi.bat` on Windows. Do **Setup**, **Test connection** and **Back up**.
-3. Copy the new folder in `kit/backups/` somewhere safe. It holds your factory firmware, which is your way back.
-4. Build your image:
+No firmware is included. Yours is made from your own dryer's backup, and it is still Creality's firmware with our changes on top.
 
-   ```bash
-   .venv/bin/python build.py full.bin --backup kit/backups/YOUR_BOARD/MY_FACTORY_BACKUP.bin
-   ```
+## Guides
 
-5. Flash it with the Python environment the kit's Setup made:
-
-   ```bash
-   kit/.venv-linux/bin/python kit/tools/fauxpi.py write full.bin
-   ```
-
-   On Windows, use `.venv\Scripts\` in place of `.venv/bin/` above, and `kit\.venv\Scripts\python` here.
-
-6. Close the case, plug the dryer in and [teach it each heater's limit](docs/heater-limit.md#use-it).
-
-**Don't use the kit's own Flash step afterwards.** It installs plain Faux Pi and removes everything here. To go back to the factory firmware, use the kit's Restore step.
-
-## For developers
-
-[docs/developing.md](docs/developing.md) covers the code, tests, rules and an AI agent prompt. [docs/findings.md](docs/findings.md) lists what we learned about the dryer and its factory firmware.
+| Guide | For |
+|---|---|
+| [Install](docs/install.md) | Opening, wiring, flashing and going back |
+| [Using the dryer](docs/using.md) | New temperatures, presets, Always On and calibration |
+| [Heater limit](docs/heater-limit.md) | Teaching the dryer each heater's limit |
+| [Home Assistant](docs/home-assistant.md) | Fitting the ESP32 |
+| [Wireless updates](docs/wireless-updates.md) | Updating over Wi-Fi |
+| [Serial commands](docs/serial-commands.md) | Controlling the dryer from your own device |
+| [Developing](docs/developing.md) | The code, tests, rules and an AI agent prompt |
+| [For the Faux Pi developer](docs/for-faux-pi.md) | Taking any of these features into Faux Pi |
+| [Findings](docs/findings.md) | What we learned about the dryer and its factory firmware |
 
 | Folder | Contents |
 |---|---|
+| `base/` | Higher temperatures, calibration and Always On |
 | `firmware/` | Status output, serial commands and heater limit |
 | `wireless/` | The updater and the update file maker |
 | `esp32/` | ESPHome config and component |
-| `tests/` | Emulator tests, and heater runs recorded on a real dryer |
-| `docs/` | Guides |
-| `kit-changes/` | Our small fixes to the Faux Pi kit |
+| `flash/` | Talking to the ST-Link safely |
+| `tests/` | Emulator, tests, and heater runs recorded on a real dryer |
 
 ## Credits and license
 
-Based on **Faux Pi by OzarkVigilanceCommittee**, which raises the dryer's maximum to 100 °C and provides the flashing tools and the emulator. This is a separate project, not made, checked or endorsed by them. Faux Pi credits the original 90 °C mod by [Alexey Verhogladov](https://github.com/verhogladov/creality-dryer-flasher).
+Based on **Faux Pi by OzarkVigilanceCommittee**, which found out how to raise the dryer's maximum to 100 °C. The code in `base/`, the emulator, much of `flash/` and the photos come from it. This is a separate project, not made, checked or endorsed by them. Faux Pi credits the original 90 °C mod by [Alexey Verhogladov](https://github.com/verhogladov/creality-dryer-flasher).
 
-Not affiliated with or endorsed by Creality. [MIT license](LICENSE).
+Not affiliated with or endorsed by Creality. [MIT license](LICENSE), except the photos, which are [CC BY 4.0](docs/photos/README.md).

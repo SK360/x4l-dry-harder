@@ -1,0 +1,1 @@
+These photos are from [Faux Pi](https://github.com/OzarkVigilanceCommittee/Faux-Pi), © 2026 OzarkVigilanceCommittee, used under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Only the file names were changed.

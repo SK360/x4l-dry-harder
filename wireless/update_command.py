@@ -7,9 +7,9 @@ the end of the firmware; nothing else changes."""
 import os, struct, subprocess, sys, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..'))
-import build  # noqa: E402,F401  (finds the kit and our other folders)
+import build  # noqa: E402,F401  (finds our other folders)
 import build_updater as bu, dryer_control as uc
-from keystone import Ks, KS_ARCH_ARM, KS_MODE_THUMB
+import compiled
 FLASH, MAIN_END = 0x08000000, 0x0800C000
 NAME, TAG = b'FauxPi ', b'+wl1'     # TAG: our version, shown at the end of the version text
 
@@ -25,21 +25,28 @@ def find(img):
         assert asm.count(call) == 1
         names = ('cmd_ui', 'rp_call', 'cmd_line', 'reply')
         asm = asm.replace(call, "rp_call:\n" + call) + "\n.align 2\n" + "".join(f".word {n}\n" for n in names)
-        full = bytes(Ks(KS_ARCH_ARM, KS_MODE_THUMB).asm(asm, uc.CODE)[0])
+        full = compiled.asm(asm, uc.CODE)
         at = {n: v & ~1 for n, v in zip(names, struct.unpack('<4I', full[-16:]))}
     finally: uc.set_learn(False)
     assert at['cmd_ui'] == labels['cmd_ui']
     return at, learn
 
-def compile_at(base, at, learn):
-    d = dict(UI_TICK=at['cmd_ui'], CMD_LINE=at['cmd_line'], REPLY=at['reply'], LINE=uc.LINE, RUN=uc.RUN,
-             MENU=uc.MENU, CALST=uc.CALST, HEAT_T=uc.HEAT_T, HL5=uc.HL5, LEARN=int(learn),
-             PRINTF=uc.PRINTF, VERSION=uc.VER_AT + len(NAME))
+def defines(at, learn):
+    return dict(UI_TICK=at['cmd_ui'], CMD_LINE=at['cmd_line'], REPLY=at['reply'], LINE=uc.LINE, RUN=uc.RUN,
+                MENU=uc.MENU, CALST=uc.CALST, HEAT_T=uc.HEAT_T, HL5=uc.HL5, LEARN=int(learn),
+                PRINTF=uc.PRINTF, VERSION=uc.VER_AT + len(NAME))
+
+def compile_c(base, d):
     with tempfile.TemporaryDirectory() as t:
         o = os.path.join(t, 'update_command.o')
         subprocess.run(['clang', *bu.FLAGS, *(f'-D{k}={v:#x}u' for k, v in d.items()), '-c',
                         os.path.join(HERE, 'update_command.c'), '-o', o], check=True)
         return bu.link(o, base)
+
+def compile_at(base, at, learn):
+    d = defines(at, learn)
+    with open(os.path.join(HERE, 'update_command.c'), 'rb') as f: src = f.read().replace(b'\r\n', b'\n')
+    return compiled.get(('clang', base, sorted(d.items()), bu.FLAGS, src), lambda: compile_c(base, d))
 
 def tagged(line):
     """The startup line with TAG at its end. It has one spare byte, so "+stat" (always there) makes room."""

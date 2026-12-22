@@ -1,5 +1,5 @@
 # X4L: Dry Harder - per-chamber heater limit: emulation tests
-"""python test_heater_limit.py [scenario names]      Needs DFK_FACTORY (see docs/developing.md).
+"""python test_heater_limit.py [scenario names]      Needs DRYER_BACKUP (see docs/developing.md).
 
 Builds the command image with the heater limit (dryer_control.apply(..., hl=True)) on top of the
 status image (FP_STATUS_IMAGE=<file> for the one on your dryer) and checks:
@@ -18,7 +18,7 @@ status image (FP_STATUS_IMAGE=<file> for the one on your dryer) and checks:
 import os, statistics, struct, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..'))
-import build                                    # finds the kit's modules and builds the images
+import build                                    # finds our other folders and builds the images
 import plant
 import dryer_control as uc
 import test_status as tu

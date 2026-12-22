@@ -75,7 +75,7 @@ bool DryerWeb::from_our_page_(AsyncWebServerRequest *request) const {
   char origin[esphome::web_server_base::MAX_ORIGIN_LENGTH + 1];
   size_t origin_len = request->get_header_to("Origin", origin);
   if (origin_len == 0)
-    return true;   // not a browser (the kit's own command)
+    return true;   // not a browser (a script)
   if (origin_len == SIZE_MAX)
     return false;
   char host[esphome::web_server_base::MAX_ORIGIN_LENGTH + 1];

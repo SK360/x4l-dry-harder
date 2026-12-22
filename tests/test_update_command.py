@@ -1,6 +1,6 @@
 # X4L: Dry Harder - MIT license (see LICENSE)
 """python test_update_command.py [case ...]        the main firmware's update command (update_command.c), in the emulator.
-Needs DFK_FACTORY. Checks !LU1 and !LU0, the "passed" entry, and that
+Needs DRYER_BACKUP. Checks !LU1 and !LU0, the "passed" entry, and that
 everything else behaves exactly as without the update command."""
 import os, re, struct, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [HERE, os.path.join(HERE, '..')]

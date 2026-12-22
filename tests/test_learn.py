@@ -1,5 +1,5 @@
 # X4L: Dry Harder - learned heater limit with two-stage calibration ("+hl41"): emulation tests
-"""python test_learn.py [scenario names]      Needs DFK_FACTORY (see docs/developing.md).
+"""python test_learn.py [scenario names]      Needs DRYER_BACKUP (see docs/developing.md).
 
 Builds the command image with the learned heater limit (dryer_control.apply(..., hl=True, learn=True))
 and checks it on a heater model whose thermal cutoff opens along a trip line that rises with the air.
@@ -43,7 +43,7 @@ A line is only learned or changed in a calibration run, chosen on purpose (see H
 import os, re, struct, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..'))
-import build                                    # finds the kit's modules and builds the images
+import build                                    # finds our other folders and builds the images
 import dryer_control as uc
 import test_heater_limit as th
 import test_commands as tx

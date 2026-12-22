@@ -31,12 +31,6 @@ E1 (heater over 140 °C) also stops both chambers, not only the one that got too
 - Near the set point the screen reads about 1 °C high: it shows 100 from 99.0 °C.
 - On the 100 °C build in Fahrenheit, 200 to 203 °F shows as 100 to 103.
 
-## Notes for Faux Pi
-
-- Its Back up step stops on a dryer running our firmware, and with no backup saved yet it can store our firmware as the factory backup. [Our patch](../kit-changes/README.md) fixes that.
-- Its known issues say E1 stops only the affected chamber.
-- Its Setup step refuses Python 3.14. pyOCD 0.46.1 installed and passed its self-test there, but we didn't flash with it.
-
 ## Our ESP32
 
 - Every ESP32 restart used to send "stop" to the dryer, because ESPHome switches send their default state when they start. `restore_mode: DISABLED` fixed it.

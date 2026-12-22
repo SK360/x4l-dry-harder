@@ -3,7 +3,7 @@
 python test_updater.py full [names]   everything, including the full power-cut sweeps
 python test_updater.py list
 
-Needs DFK_FACTORY.  Emulator only.  Fixed seeds.  updater.bin is only ever loaded as bytes.
+Needs DRYER_BACKUP.  Emulator only.  Fixed seeds.  updater.bin is only ever loaded as bytes.
 
 Emulated CPU speed is set to 6000 instructions per ms (8 MHz, about 1.3 clocks an instruction)
 instead of emu_boot's 30000.  Emulated time is what the chip's SysTick sees, so timeouts are not

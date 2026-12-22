@@ -1,0 +1,13 @@
+# Per-chamber temperature calibration: the starting values, from Faux Pi
+# Measured on the Faux Pi developer's dryer (probe at the spool, 13 settings per chamber,
+# 40-100 C, 2026-11-27/28; fitted 2026-11-28):
+#   left : real = 1.1122 x S -3.76  (13 points, worst fit error 0.6 C)
+#   right: real = 1.0949 x S -2.96  (13 points, worst fit error 1.3 C)
+# Your dryer can differ by a few degrees: calibrate it on the dryer (on-screen)
+# or change these values before you flash.
+# displayed = scale x (factory reading + 50) - offset
+
+left_scale   = 1.11219
+left_offset  = 59.36770
+right_scale  = 1.09486
+right_offset = 57.69876

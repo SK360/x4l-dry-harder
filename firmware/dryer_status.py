@@ -29,8 +29,8 @@ the Always On flag lives in its RAM state.
 import os, struct, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..'))
-import build  # noqa: E402,F401  (finds the kit and our other folders)
-from keystone import Ks, KS_ARCH_ARM, KS_MODE_THUMB
+import build  # noqa: E402,F401  (finds our other folders)
+import compiled
 import oscal_build as ob
 
 CODE   = 0x08007C00
@@ -117,12 +117,11 @@ st_line:
 LABELS = ('st_tick',)
 
 def assemble():
-    ks = Ks(KS_ARCH_ARM, KS_MODE_THUMB)
     tail = "\n.align 2\n" + "".join(f".word {n}\n" for n in LABELS)
-    full = bytes(ks.asm(ASM + tail, CODE)[0])
+    full = compiled.asm(ASM + tail, CODE)
     tab = struct.unpack(f'<{len(LABELS)}I', full[-4 * len(LABELS):])
     labels = {n: v & ~1 for n, v in zip(LABELS, tab)}
-    code = ob.fix_abs_branches(bytes(ks.asm(ASM, CODE)[0]), CODE, ASM)
+    code = ob.fix_abs_branches(compiled.asm(ASM, CODE), CODE, ASM)
     return code, labels
 
 def strings():
@@ -134,7 +133,7 @@ def strings():
     return bytes(out)
 
 def apply(img):
-    """Add the status output to a kit on-screen calibration image (any heat level)."""
+    """Add the status output to a base image (any maximum temperature)."""
     img = bytearray(img)
     assert img[OSCAL_UI - 0x08000000:OSCAL_UI - 0x08000000 + 4].hex() != '00f0bff9', \
         "needs the on-screen calibration build"

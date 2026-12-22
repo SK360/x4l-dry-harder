@@ -7,11 +7,10 @@ New firmware goes to the ESP32 over Wi-Fi, then over the serial wires into the d
 ## Make an update file
 
 ```bash
-python build.py full.bin --backup MY_FACTORY_BACKUP.bin
-python wireless/make_update.py full.bin update.fpup --board-id-file board_id.bin --factory MY_FACTORY_BACKUP.bin
+python3 dryer.py update-file
 ```
 
-The Faux Pi kit's Back up step saves `board_id.bin` next to the backup. A file works on that one board only, because it contains the board's own calibration. Add `--relearn left`, `right` or `both` if a heater must learn again.
+It builds the firmware from the dryer's backup and saves `update.fpup` next to it. The file works on that one dryer only, because it contains its own calibration. Add `--relearn left`, `right` or `both` if a heater must learn again.
 
 ## Send it
 
@@ -55,7 +54,7 @@ A build that needs a different first page can't be sent wirelessly. `make_update
 | The new firmware misbehaves | Send an earlier `.fpup` |
 | The new firmware won't start, or never passes its trial | After 3 starts, the updater waits 60 seconds at each power-up. Open `/dryer` and send a file |
 | You want the updater by hand | Hold SET for the first full second of power-up. **Not tried on a real dryer** |
-| Nothing works | Unplug the dryer, then flash `full.bin` with the ST-Link |
+| Nothing works | Unplug the dryer, then run `python3 dryer.py flash` with the ST-Link |
 
 ## Still to test on a real dryer
 

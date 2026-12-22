@@ -2,7 +2,7 @@
 """python make_update.py IMAGE.bin OUT.fpup --board-id-file FILE [--version TEXT] [--relearn left|right|both]
 
 Makes the file for a wireless update from a finished 128 KB image (formats: update-format.md).
-FILE is the 20-byte ID block the kit saves (kit/tools/fauxpi.py uid).
+FILE is board_id.bin, which "dryer.py backup" saves. "dryer.py update-file" does all of this for you.
 
 Options:  --factory BACKUP.bin    what the first page is compared with (default: MY_FACTORY_BACKUP.bin
                                   next to the image, else the known factory first page)
@@ -57,7 +57,7 @@ def blank(img, a, b):
 def board_id(block):
     """The 20-byte block read from 0x1FFFF7E0: flash size (2), RAM size (2), reserved (4), ID (12)."""
     if len(block) != 20:
-        raise Refused("That board ID file is %d bytes, not 20. Use the file the kit saves when it reads the board."
+        raise Refused("That board ID file is %d bytes, not 20. Use the board_id.bin that 'dryer.py backup' saves."
                       % len(block))
     flash_kb = struct.unpack_from("<H", block)[0]
     uid = block[8:20]
@@ -168,7 +168,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="Make a wireless update file from a finished 128 KB image.")
     ap.add_argument("image")
     ap.add_argument("out")
-    ap.add_argument("--board-id-file", required=True, help="the 20-byte ID block the kit saves")
+    ap.add_argument("--board-id-file", required=True, help="board_id.bin, saved by dryer.py backup")
     ap.add_argument("--version", help="version text, at most 23 characters")
     ap.add_argument("--relearn", choices=("left", "right", "both"), help="which heater needs a new learning run")
     ap.add_argument("--factory", help="factory backup to compare the first page with")

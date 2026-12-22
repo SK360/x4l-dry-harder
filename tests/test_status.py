@@ -1,20 +1,19 @@
 # X4L: Dry Harder - status output on USART0: emulation tests
-"""python test_status.py [values fahrenheit alwayson unchanged]     Needs DFK_FACTORY (see docs/developing.md).
+"""python test_status.py [values fahrenheit alwayson unchanged]     Needs DRYER_BACKUP (see docs/developing.md).
 
-Runs the kit's on-screen build (Extra Crispy) with dryer_status.py added, records every byte the
+Runs the 100 C base image with dryer_status.py added, records every byte the
 firmware writes to USART0's data register, and checks the status lines against the thermal model,
 the firmware's own state and the display. Times are emulated seconds of a faster-than-real model.
 """
 import os, re, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..'))
-import build                                    # finds the kit's modules and builds the images
+import build                                    # finds our other folders and builds the images
 import mkimg, percal, setmax, plant
 import dryer_status as us
 import test_concurrent as tc
 from harness import Board
 from tools_t import ch, temp_field
-tc.KIND = 'oscal'      # test_concurrent's helpers read the Always On flag from the on-screen build's RAM
 
 USART0_DATA = 0x40013804
 LINE = re.compile(rb'FP ([LR]) run=(-?\d+) pwm=(-?\d+) t=(-?\d+) rh=(-?\d+) set=(-?\d+) htr=(-?\d+) rem=(-?\d+) ao=(-?\d+)\r\n')

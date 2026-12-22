@@ -6,7 +6,7 @@ The protocol core is compiled for the Mac and talks, byte by byte, to the real u
 real main firmware in the emulator.  The /dryer routes are compiled with ESPHome's own login and
 origin code.  Emulator only: nothing here touches a serial port or the network.
 
-Needs DFK_FACTORY (your factory backup), clang++, and the ESPHome source (ESPHOME_SRC, default: the uv install).
+Needs DRYER_BACKUP (your factory backup), clang++, and the ESPHome source (ESPHOME_SRC, default: the uv install).
 """
 import ctypes as C, glob, os, random, shutil, struct, subprocess, sys, tempfile, time, traceback
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -16,7 +16,7 @@ import test_updater as tu                       # sets the emulator to 6000 inst
 import emu_boot as eb, build_updater as bu, update_command as ac, dryer_control as uc, make_update as mu
 
 COMP = os.path.join(HERE, '..', 'esp32', 'components', 'dryer_update')
-FACTORY = os.environ['DFK_FACTORY']
+FACTORY = os.environ['DRYER_BACKUP']
 BOARD_ID = tu.BOARD
 with open(os.path.join(HERE, '..', 'wireless', 'updater.bin'), 'rb') as f: UPDATER = f.read()
 SRC = build.image('learned')
@@ -688,7 +688,7 @@ def t_make():
     assert a[32:56].split(b'\0')[0] == b'V8.8(b) 100C +hl41+wl1', a[32:56]
     assert len(a) == 64 + len(tu.fw_of(new_image())) and a[64:] == tu.fw_of(new_image())
     assert [update_file(relearn=n)[57] for n in (0, 1, 2, 3)] == [0, 1, 2, 3]
-    # the command line, with the 20-byte block the kit saves
+    # the command line, with the 20-byte block dryer.py saves
     with tempfile.TemporaryDirectory() as t:
         img, out, idf = (os.path.join(t, n) for n in ('i.bin', 'o.fpup', 'id.bin'))
         open(img, 'wb').write(data)

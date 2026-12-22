@@ -1,8 +1,8 @@
 # X4L: Dry Harder - commands on USART0 RX: emulation tests
-"""python test_commands.py [scenario names]      Needs DFK_FACTORY (see docs/developing.md).
+"""python test_commands.py [scenario names]      Needs DRYER_BACKUP (see docs/developing.md).
 
 FP_STATUS_IMAGE=<file> tests on top of that status image (e.g. the one on your dryer) instead of
-building one from the kit. Bytes reach the firmware the way DMA0 channel 4 delivers them: written
+building one. Bytes reach the firmware the way DMA0 channel 4 delivers them: written
 into the ring the firmware set up, with the channel's count going down.
 
 Every command is checked against the same change made with the touch keys on a second emulated
@@ -12,7 +12,7 @@ Always On flags must come out identical.
 import os, random, re, struct, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..'))
-import build                                    # finds the kit's modules and builds the images
+import build                                    # finds our other folders and builds the images
 import plant
 import dryer_control as uc
 import test_status as tu
@@ -146,7 +146,7 @@ def t_alwayson():
     b.always_on(1)
     a.run(1000); b.run(1000)
     # The panel's last save is the 0.5 h step before Always On; the command saves once at the end,
-    # so flash holds 48 h (96), the time the kit documents after a power cut. RAM is identical.
+    # so flash holds 48 h (96), the documented time after a power cut. RAM is identical.
     same(a, b, "Always On right at 60 C", skip=(10,))
     ok(a.flash_rec()[10] == 96, a.flash_rec().hex())
     ok(a.ao(1) == 1 and a.cnt(1) == 172800, (a.ao(1), a.cnt(1)))

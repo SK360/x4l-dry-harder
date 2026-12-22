@@ -48,7 +48,7 @@ programmed word up to 16 (200) instructions do; partial flash results are stable
 import math, os, random, struct, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..'))
-import build  # noqa: E402,F401  (finds the kit and our other folders)
+import build  # noqa: E402,F401  (finds our other folders)
 from unicorn import *
 from unicorn.arm_const import *
 import emu, periph, ntc, harness
