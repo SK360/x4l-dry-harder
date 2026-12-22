@@ -53,6 +53,8 @@ These steps gave exactly the same image as our own build. Run them in your kit's
    img = dryer_control.apply(img, hl=True, learn=True)       # or: + commands and learned heater limit
    ```
 
+   Set `NAME` and `VERSION` in `dryer_control.py` to your own first. They are what the dryer prints at start-up. If you use our ESP32 code, [change the name there too](developing.md#the-version-text).
+
    Use one of the two `dryer_control` lines, not both. Each checks the original bytes first and stops if anything is unexpected.
 
 5. Compare your result with the [checksums](developing.md#check-your-build).

@@ -22,7 +22,7 @@ REPLY (from the dryer)                    FPR <side><cmd><number> <result> <valu
 Every 2 s also:                           FPX mat=<L>,<R> tset=<L>,<R> unit=<0 C / 1 F>
   (tset = the time setting in half hours, the value a start counts down from)
 
-HEATER LIMIT (apply(img, hl=True) only; boot line ends "+hl32")
+HEATER LIMIT (apply(img, hl=True) only; build tag "+hl32")
   C  heater limit in C   (0 = none, 95 .. 135)   e.g. !LC112*xx
   O  aim offset below the limit, 0.1 C   (0 .. 100, default 20)
   K  gain, % per C                       (0 .. 50,  default 2)
@@ -81,7 +81,10 @@ Hooks (factory/base bytes -> patched):
   0x08000E1C  ldr r1, [pc, #12]; mov r2, r0  -> b.w hl_setR  (right heater output)
 Code at 0x08008000, strings at 0x08008800 (hl: 0x08009800), RAM 0x20001A20 - 0x20001B5F (hl: to 0x20001B9F).
 Also replaces the boot line (factory "Software version: V0.1.2, Date:Nov 14 2025") with
-  FauxPi V8.8(b) Extra Crispy 100C +stat+ctl
+  X4L Dry Harder 1.0
+The ESP32 knows the dryer has started by the name at the front (updater_core.cpp and x4l-dryer.yaml).
+What is in the build ("+stat+ctl+hl41") follows after the end of the text. It is never printed;
+our tools look for "+hl4" there.
 """
 import os, struct, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -151,7 +154,7 @@ SET_L, SET_R = 0x08000D88, 0x08000E1C       # factory: store output, then timer_
 SET_BYTES = {SET_L: '03490246', SET_R: '03490246'}
 SET_CV   = 0x0800596C
 
-# Learned heater limit (apply(..., learn=True), boot line "+hl41"). Each heater's thermal cutoff opens
+# Learned heater limit (apply(..., learn=True), build tag "+hl41"). Each heater's thermal cutoff opens
 # hotter the warmer the chamber air is (on the test dryer's left heater, 32 trips: about 95.5 + 0.244 x air).
 # The dryer starts with no learned limit. When a heater's cutoff opens while drying, it records the
 # heater peak and the air at that moment, and keeps that heater's trip line as its value at 100 C air
@@ -2286,8 +2289,7 @@ VER_AT = 0x08004904
 VER_ORIG = b'Nov 14 2025\0' + b'Software version: V%d.%d.%d, Date:%s\r\n\0'
 VER_ADR = 0x08004602
 VER_ADR_ORIG, VER_ADR_NEW = bytes.fromhex('c3a0'), bytes.fromhex('c0a0')   # adr r0, 0x08004910 -> 0x08004904
-HEAT_NAMES = {100: 'Extra Crispy'}
-KIT_VERSION = 'V8.8(b)'
+NAME, VERSION = 'X4L Dry Harder', '1.0'     # raise VERSION for every firmware you give to anyone
 
 KS_PLAIN = f"""ks_orig:
     push.w {{r4, r5, r6, r7, r8, r9, r10, r11, lr}}
@@ -2310,11 +2312,13 @@ ks_real:
 """
 
 def boot_line(maxc, hl=False):
-    heat = f"{HEAT_NAMES[maxc]} {maxc}C" if maxc in HEAT_NAMES else f"{maxc}C"
-    return f"FauxPi {KIT_VERSION} {heat} +stat+ctl{('+hl41' if LEARN else '+hl32') if hl else ''}".encode()
+    return (f"{NAME} {VERSION}" + (f" {maxc}C" if maxc != 100 else "")).encode()
+
+def build_tags(hl=False):
+    return b'+stat+ctl' + ((b'+hl41' if LEARN else b'+hl32') if hl else b'')
 
 def version_bytes(maxc, hl=False):
-    b = boot_line(maxc, hl) + b'\r\n\0'
+    b = boot_line(maxc, hl) + b'\r\n\0' + build_tags(hl) + b'\0'     # printed up to the first zero
     assert b'%' not in b and len(b) <= len(VER_ORIG), b
     return b.ljust(len(VER_ORIG), b'\0')
 

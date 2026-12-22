@@ -11,7 +11,7 @@ import build  # noqa: E402,F401  (finds our other folders)
 import build_updater as bu, dryer_control as uc
 import compiled
 FLASH, MAIN_END = 0x08000000, 0x0800C000
-NAME, TAG = b'FauxPi ', b'+wl1'     # TAG: our version, shown at the end of the version text
+TAG = b'+wl1'             # raise it when update_command.c changes; kept with the build tags (dryer_control.py)
 
 def find(img):
     """Addresses in the image's command code, after checking it is exactly this source's."""
@@ -34,7 +34,7 @@ def find(img):
 def defines(at, learn):
     return dict(UI_TICK=at['cmd_ui'], CMD_LINE=at['cmd_line'], REPLY=at['reply'], LINE=uc.LINE, RUN=uc.RUN,
                 MENU=uc.MENU, CALST=uc.CALST, HEAT_T=uc.HEAT_T, HL5=uc.HL5, LEARN=int(learn),
-                PRINTF=uc.PRINTF, VERSION=uc.VER_AT + len(NAME))
+                PRINTF=uc.PRINTF, VERSION=uc.VER_AT + len(uc.NAME) + 1)
 
 def compile_c(base, d):
     with tempfile.TemporaryDirectory() as t:
@@ -48,13 +48,13 @@ def compile_at(base, at, learn):
     with open(os.path.join(HERE, 'update_command.c'), 'rb') as f: src = f.read().replace(b'\r\n', b'\n')
     return compiled.get(('clang', base, sorted(d.items()), bu.FLAGS, src), lambda: compile_c(base, d))
 
-def tagged(line):
-    """The startup line with TAG at its end. It has one spare byte, so "+stat" (always there) makes room."""
-    text = line.rstrip(b'\0')
-    assert text.startswith(NAME) and text.endswith(b'\r\n') and text.count(b'+stat') == 1, text
-    text = text[:-2].replace(b'+stat', b'') + TAG + b'\r\n\0'
-    assert len(text) <= len(line), "the version text is too long"
-    return text.ljust(len(line), b'\0')
+def tagged(field):
+    """The version field with TAG added to its build tags."""
+    f = field.rstrip(b'\0')
+    assert f.startswith(uc.NAME.encode() + b' ') and b'\r\n\0+stat' in f, f
+    f += TAG + b'\0'
+    assert len(f) <= len(field), "the version text is too long"
+    return f.ljust(len(field), b'\0')
 
 def add_command(image):
     img = bytearray(image); at, learn = find(bytes(img))

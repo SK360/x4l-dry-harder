@@ -25,9 +25,20 @@ FULL = bu.add_updater(CMD, UPDATER)
 crc = tu.crc
 PAGE0_CRC = mu.crc(SRC[:2048])
 
-def new_image(tag=b'CRISPY'):
-    """Another firmware: the same with its boot line changed."""
-    b = bytearray(CMD); i = b.index(b'Crispy'); b[i:i + 6] = tag; return bytes(b)
+def new_image(version=b'1.1'):
+    """Another firmware: the same with another version number."""
+    b = bytearray(CMD); i = b.index(b'Harder 1.0') + 7; b[i:i + 3] = version; return bytes(b)
+
+def old_image():
+    """The last firmware from before the rename, whose startup line begins "FauxPi V8.8(b)"."""
+    keep = uc.NAME, uc.version_bytes, ac.tagged
+    line = lambda text: lambda *_: (text + b'\r\n\0').ljust(len(uc.VER_ORIG), b'\0')
+    try:
+        uc.NAME = 'FauxPi'
+        uc.version_bytes = line(b'FauxPi V8.8(b) Extra Crispy 100C +stat+ctl+hl41')
+        ac.tagged = line(b'FauxPi V8.8(b) Extra Crispy 100C +ctl+hl41+wl1')
+        return ac.add_command(uc.apply(build.image('status'), hl=True, learn=True))
+    finally: uc.NAME, uc.version_bytes, ac.tagged = keep
 
 def update_file(img=None, version=None, uid=BOARD_ID, **kw):
     return mu.make(img or new_image(), uid, UPDATER, PAGE0_CRC, version, **kw)
@@ -233,7 +244,7 @@ def t_full():
     r = k.record(); assert r['kind'] == 4 and r['crc'] == struct.unpack_from('<I', f, 24)[0], r
     fl = k.d.flash_image()
     assert fl[0x1E800:] == before[0x1E800:] and fl[:0x800] == before[:0x800] and fl[0x18000:0x1A000] == before[0x18000:0x1A000]
-    assert 'CRISPY' in k.dryer, k.dryer
+    assert 'Harder 1.1' in k.dryer, k.dryer
     assert all(p for ms, ph, p, _ in seen if ph in ('settle', 'ask', 'hello', 'begin', 'data', 'finish', 'install', 'wait_new'))
     order = [ph for i, (_, ph, _, _) in enumerate(seen) if i == 0 or ph != seen[i - 1][1]]
     assert order == ['settle', 'ask', 'hello', 'begin', 'data', 'finish', 'install', 'wait_new', 'trial', 'done'], order
@@ -491,8 +502,8 @@ def t_mute():
         k.d.power_off(); k.run(2000); k.d.power_up(); k.run(9000)
     k.wire_rx = True
     k.phase_in('found', ms=120000); assert k.waiting == 3, k.waiting
-    g = update_file(new_image(b'crispy')); assert k.upload(g) is None and k.install(g) is None
-    k.phase_in('done', ms=200000); assert installed(k, new_image(b'crispy'))
+    g = update_file(new_image(b'1.2')); assert k.upload(g) is None and k.install(g) is None
+    k.phase_in('done', ms=200000); assert installed(k, new_image(b'1.2'))
     k.check(); k.close()
     # talks, never answers: the real firmware with its answers to us lost
     k = Link(); k.settle(); good = new_image(); f = update_file(good)
@@ -587,7 +598,7 @@ def t_quiet():
 
 # ---- which firmware is it? ----
 def t_version():
-    want = b'FauxPi V8.8(b) Extra Crispy 100C +ctl+hl41+wl1'
+    want = b'X4L Dry Harder 1.0'
     asked = lambda k: sum(1 for t in k.texts if t[1].startswith(b'!LV'))
     said = lambda k: sum(1 for l in k.lines if want in l)
     # the startup line was heard: no question needed
@@ -605,7 +616,7 @@ def t_version():
     assert k.upload(update_file()) is None and k.install(update_file()) is None
     _at(k, 'data'); a = asked(k); k.L.h_ask(k.h); k.phase_in('trial', ms=60000); k.L.h_ask(k.h); k.run(5000)
     assert asked(k) == a, 'asked during an update'
-    k.phase_in('done', ms=120000); k.run(5000); assert k.L.h_result(k.h) == OK and b'CRISPY' in k.L.h_dryer(k.h)
+    k.phase_in('done', ms=120000); k.run(5000); assert k.L.h_result(k.h) == OK and b'Harder 1.1' in k.L.h_dryer(k.h)
     k.check(); k.close()
     # firmware from before this command: the update command with its !LV0 text spoiled, so it only knows !LU
     assert CMD.count(b'!LV0*2A') == 1
@@ -614,10 +625,23 @@ def t_version():
     assert asked(k) == 1 and k.L.h_dryer(k.h) == b'', (asked(k), k.L.h_dryer(k.h)); assert len(k.d.resets) == 1
     k.check(); k.close()
 
+def t_rename():
+    """A dryer with firmware from before the rename: recognized, asked, updated, and recognized again."""
+    old = b'FauxPi V8.8(b) Extra Crispy 100C +ctl+hl41+wl1'
+    k = Link(bu.add_updater(old_image(), UPDATER)); k.settle(); assert k.L.h_dryer(k.h) == old, k.L.h_dryer(k.h)
+    k.restart_esp(); k.run(12000); assert k.L.h_dryer(k.h) == old, k.L.h_dryer(k.h)      # by its answer to !LV0
+    f = update_file(CMD); assert k.upload(f) is None and k.install(f) is None
+    k.phase_in('done', ms=300000); k.run(5000)
+    assert k.L.h_result(k.h) == OK and k.L.h_dryer(k.h) == b'X4L Dry Harder 1.0', k.L.h_dryer(k.h)
+    # and back again
+    f = update_file(old_image(), version='old'); assert k.upload(f) is None and k.install(f) is None
+    k.phase_in('done', ms=300000); k.run(5000); assert k.L.h_result(k.h) == OK and k.L.h_dryer(k.h) == old
+    k.check(); k.close()
+
 # ---- INSTALL only for a press ----
 def t_press():
     k = Link(); k.settle()
-    a, b = update_file(new_image(b'CRISPY')), update_file(new_image(b'crispy'))
+    a, b = update_file(new_image(b'1.1')), update_file(new_image(b'1.2'))
     assert k.upload(a) is None; k.run(30000)
     assert not k.count('INSTALL') and not k.lu1(), 'an upload alone did something'
     assert k.install(b), 'a press for another file was taken'
@@ -636,7 +660,7 @@ def t_press():
 
 def t_fuzz():
     """Random presses, uploads, cancels, restarts and power cuts: INSTALL only ever follows its press."""
-    files = [update_file(new_image(t)) for t in (b'CRISPY', b'crispy')]
+    files = [update_file(new_image(t)) for t in (b'1.1', b'1.2')]
     installs = presses = 0
     for seed in (1, 2, 3):
         r = random.Random(seed); k = Link(); k.settle()
@@ -685,7 +709,7 @@ def t_make():
     assert a == b, 'the updater in the image changes the file'
     data = put(0x1E800, b'5HLL' + bytes(60)); data = put(0x1F800, b'x' * 16, data)
     assert update_file(data) == a, 'data pages are part of the file'
-    assert a[32:56].split(b'\0')[0] == b'V8.8(b) 100C +hl41+wl1', a[32:56]
+    assert a[32:56].split(b'\0')[0] == b'X4L Dry Harder 1.1' and mu.version_text(CMD) == 'X4L Dry Harder 1.0', a[32:56]
     assert len(a) == 64 + len(tu.fw_of(new_image())) and a[64:] == tu.fw_of(new_image())
     assert [update_file(relearn=n)[57] for n in (0, 1, 2, 3)] == [0, 1, 2, 3]
     # the command line, with the 20-byte block dryer.py saves
@@ -918,7 +942,7 @@ def t_web():
         for origin in ('http://dryer.local', None):
             assert request(L, 'POST', '/dryer/upload', f, origin=origin) == (200, '{"ok":true}')
         st = json.loads(request(L, 'GET', '/dryer/status')[1])
-        assert st['file']['crc'] == c and st['file']['version'] == 'V8.8(b) 100C +hl41+wl1' and st['can_install'], st
+        assert st['file']['crc'] == c and st['file']['version'] == 'X4L Dry Harder 1.1' and st['can_install'], st
         assert L.w_installs() == 0
         for bad in ('', 'zz', '1234', c + '0', '00000000'):
             assert request(L, 'POST', '/dryer/install?crc=' + bad)[0] == 409, bad
@@ -930,7 +954,7 @@ def t_web():
 
 TESTS = ['make', 'web', 'refusals', 'full', 'lost', 'corrupt', 'dup', 'mixed', 'wrongboard', 'wrongpage', 'busy',
          'noupdater', 'esp_early', 'esp_sending', 'esp_late', 'power_sending', 'power_installing', 'cancel',
-         'never_answers', 'mute', 'found', 'hold_cap', 'found_cancel', 'deaf', 'quiet', 'version', 'press', 'fuzz']
+         'never_answers', 'mute', 'found', 'hold_cap', 'found_cancel', 'deaf', 'quiet', 'version', 'rename', 'press', 'fuzz']
 
 if __name__ == '__main__':
     names = sys.argv[1:] or TESTS

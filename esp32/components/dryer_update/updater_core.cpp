@@ -20,6 +20,8 @@
 namespace dryer_update {
 
 namespace {
+// How the firmware's startup line begins: now, and before it was renamed (version "V8.8(b) ...").
+constexpr char NAME[] = "X4L Dry Harder ", OLD_NAME[] = "FauxPi ";
 constexpr uint32_t ANSWER_MS = 1000;       // resend after this (update-format.md)
 constexpr uint8_t SENDS = 9;               // the first send and up to 8 resends
 constexpr uint8_t PROBE_SENDS = 3;
@@ -654,7 +656,9 @@ void UpdaterCore::on_text_(const char *s, size_t n) {
   const char *status = find(s, n, "FP L run=");
   if (!status)
     status = find(s, n, "FP R run=");
-  const char *boot = find(s, n, "FauxPi ");
+  const char *boot = find(s, n, NAME);
+  if (!boot)
+    boot = find(s, n, OLD_NAME);
   if (!boot)
     boot = find(s, n, "Software version:");
   const char *mark = status ? status : boot;
@@ -675,7 +679,7 @@ void UpdaterCore::on_text_(const char *s, size_t n) {
     this->last_text_ms_ = this->now_;
     return;
   }
-  // The answer to !LV0: the startup line's text without "FauxPi ", so that it is never taken for a start.
+  // The answer to !LV0: the startup line's text without the name, so that it is never taken for a start.
   // Passed on with it, like the startup line.
   if (const char *v = find(s, n, "FPV ")) {
     const char *end = s + n;
@@ -684,7 +688,7 @@ void UpdaterCore::on_text_(const char *s, size_t n) {
     this->last_text_ms_ = this->now_;
     if (end - v <= 4)
       return;
-    snprintf(this->dryer_fw_, sizeof this->dryer_fw_, "FauxPi %.*s", (int) (end - v - 4), v + 4);
+    snprintf(this->dryer_fw_, sizeof this->dryer_fw_, "%s%.*s", v[4] == 'V' ? OLD_NAME : NAME, (int) (end - v - 4), v + 4);
     if (this->io_.line)
       this->io_.line(this->io_.ctx, (const uint8_t *) this->dryer_fw_, strlen(this->dryer_fw_));
     return;

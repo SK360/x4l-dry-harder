@@ -37,14 +37,14 @@ Uses the existing command format: `!LU1*<checksum>\n` (the side letter is always
 
 `!LU0*29\n` changes nothing. Its answer is `FPR LU0 OK n`: 0 no updater, 1 updater there, 2 updater there and this firmware is on trial. After an install, 2 and later 1 means it passed; 1 straight away means the install never happened. Firmware without the update command answers `CMD 0`, or `BUSY 0` with a menu open. The ESP32 sends it after every dryer start, which also gives new firmware on trial the answered command it needs.
 
-`!LV0*2A\n` changes nothing and works at any time, also while drying. The answer is the startup line's text without `FauxPi `, then a normal reply:
+`!LV0*2A\n` changes nothing and works at any time, also while drying. The answer is the startup line's text without `X4L Dry Harder `, then a normal reply:
 
 ```
-FPV V8.8(b) Extra Crispy 100C +ctl+hl41+wl1
+FPV 1.0
 FPR LV0 OK 0
 ```
 
-It has its own prefix because `FauxPi ` means "the dryer just started" to the ESP32. The ESP32 asks when it doesn't know the version (only the ESP32 restarted) or when the button is pressed, never during an update. Firmware without this command answers `CMD 0` or `BUSY 0`. `+wl1` at the end of the version is the version of the update command (`TAG` in `update_command.py`); `+stat` was dropped to make room.
+It has its own prefix because `X4L Dry Harder ` means "the dryer just started" to the ESP32. The ESP32 asks when it doesn't know the version (only the ESP32 restarted) or when the button is pressed, never during an update. Firmware without this command answers `CMD 0` or `BUSY 0`. `+wl1` at the end of the version is the version of the update command (`TAG` in `update_command.py`); `+stat` was dropped to make room.
 
 The request is passed in RAM at `0x20002000`: `0x55504446`, then its bitwise inverse `0xAAAFBBB9`. The updater accepts it after any kind of restart, and always clears it before acting on it. The updater uses the same place for a note to itself (`0x4F474F47` and its inverse): "skip the wait and start the firmware", after LEAVE or a timeout.
 

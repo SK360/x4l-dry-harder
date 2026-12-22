@@ -4,8 +4,9 @@ Needs DRYER_BACKUP. Checks !LU1 and !LU0, the "passed" entry, and that
 everything else behaves exactly as without the update command."""
 import os, re, struct, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [HERE, os.path.join(HERE, '..')]
+import build  # first: it finds our other folders
 import emu_boot as eb, build_updater as bu, update_command as ac, dryer_control as uc
-import build; SRC = build.image('learned'); CMD = ac.add_command(SRC)
+SRC = build.image('learned'); CMD = ac.add_command(SRC)
 UP = open(os.path.join(HERE, '..', 'wireless', 'updater.bin'), 'rb').read(); FULL = bu.add_updater(CMD, UP)
 U1, U0 = uc.frame('L', 'U', 1), uc.frame('L', 'U', 0)
 REC = 0x1D800
@@ -48,12 +49,12 @@ def t_answers():
     assert ask(b, U0) == [b'LU0 OK 0'] and ask(b, U1) == [b'LU1 FAIL 0'] and resets(b) == ['power']; fine(b)
 
 def t_version():
-    want = b'\r\nFPV V8.8(b) Extra Crispy 100C +ctl+hl41+wl1\r\n\r\nFPR LV0 OK 0\r\n'
+    want = b'\r\nFPV 1.0\r\n\r\nFPR LV0 OK 0\r\n'
     V0 = uc.frame('L', 'V', 0)
     for img in (FULL, CMD):
         b = eb.Board(img); b.run(3500); d = b.d
-        assert bytes(d.serial.tx).count(b'FauxPi V8.8(b) Extra Crispy 100C +ctl+hl41+wl1\r\n') == 1, bytes(d.serial.tx[:400])
-        assert b'+stat' not in d.serial.tx; b.run(6000)
+        assert bytes(d.serial.tx).count(b'X4L Dry Harder 1.0\r\n') == 1 and b'+' not in d.serial.tx, bytes(d.serial.tx[:400])
+        b.run(6000)
         ops, ram = d.flash_ops, None
         for i in range(5):
             n = len(d.serial.tx); assert ask(b, V0) == [b'LV0 OK 0'] and want in d.serial.tx[n:], bytes(d.serial.tx[n:])
@@ -63,7 +64,7 @@ def t_version():
         ask(b, uc.frame('L', 'S', 0)); b.run(500)
         for bad in (b'!LV0*2B\n', b'!LV0\n'): n = len(d.serial.tx); assert ask(b, bad) == [] and b'FPV' not in d.serial.tx[n:], bad
         assert ask(b, uc.frame('L', 'V', 1)) == [b'LV1 CMD 0'] and ask(b, uc.frame('R', 'V', 0)) == [b'RV0 CMD 0']
-        assert resets(b) == ['power'] and b'FauxPi' not in d.serial.tx[n:]; fine(b)
+        assert resets(b) == ['power'] and b'X4L Dry Harder' not in d.serial.tx[n:]; fine(b)
     assert len(ac.tagged(uc.version_bytes(100, True))) == len(uc.VER_ORIG)
 
 def t_refusals():
@@ -95,7 +96,7 @@ def t_handover():
     assert ask(b, U1, 300) == [b'LU1 OK 1'] and resets(b) == ['power', 'software']
     k, p = message(d, 1, 7); assert k == 0x81 and p[2] == 1, (k, p)
     n = len(d.serial.tx); k, p = message(d, 6, 8); assert k == 0x82
-    b.run(7000); assert b'FauxPi' in d.serial.tx[n:]
+    b.run(7000); assert b'X4L Dry Harder' in d.serial.tx[n:]
     assert ask(b, U0) == [b'LU0 OK 1'] and d.flash_image() == before and len(d.heaters.events('on')) == on; fine(b)
 
 def recs(d):
@@ -136,14 +137,14 @@ def t_same():
     (a, x, f), (b, y, g) = script(SRC), script(CMD)
     pw = sum(1 for i, j in zip(a, b) if i != j)
     assert max(i[1] for i in a) > 0
-    x = x.replace(b'+stat+ctl+hl41\r', b'+ctl+hl41+wl1\r'); assert x == y, "serial differs"
+    assert x == y, "serial differs"
     assert f[0x1E800:] == g[0x1E800:] and g[0xC000:0x1E800] == b'\xff' * 0x12800
     late = [i for i in range(5, len(a) - 5) if b[i] not in a[i - 5:i + 6]]
     assert not late, (len(late), late[:5]); print(f'  {len(a)} ms compared, {pw} shifted by at most 5 ms')
 
 def t_update():
     """The whole chain: asked over serial, sent, installed, tried, passed, and a normal start after that."""
-    new = bytearray(CMD); i = new.index(b'Crispy'); new[i:i + 6] = b'CRISPY'; new = bytes(new)
+    new = bytearray(CMD); i = new.index(b'Harder 1.0') + 7; new[i:i + 3] = b'1.1'; new = bytes(new)
     b = eb.Board(FULL); b.run(10000); d = b.d
     assert ask(b, U1, 300) == [b'LU1 OK 1']; assert message(d, 1, 1)[1][2] == 1
     end = 0xC000
@@ -154,14 +155,14 @@ def t_update():
     assert message(d, 2, 2, h)[0] == 0x82
     for o in range(0, len(fw), 256): assert message(d, 3, o >> 8 & 255, struct.pack('<I', o) + fw[o:o + 256])[0] == 0x82
     assert message(d, 4, 3)[0] == 0x82 and message(d, 5, 4, h[24:28])[0] == 0x82
-    n = len(d.serial.tx); assert d.run_until(lambda: b'CRISPY' in d.serial.tx[n:], 9000)
+    n = len(d.serial.tx); assert d.run_until(lambda: b'Harder 1.1' in d.serial.tx[n:], 9000)
     f = d.flash_image(); assert f[0x800:0xC000] == new[0x800:0xC000]
     assert f[:0x800] == FULL[:0x800] and f[0x18000:0x1A000] == FULL[0x18000:0x1A000] and f[0x1E800:0x1F800] == FULL[0x1E800:0x1F800]
     b.run(3000); assert ask(b, U0) == [b'LU0 OK 2'] and recs(d)[-1][4] == 3
     b.run(68000); assert recs(d)[-1][4] == 4 and recs(d)[-1][8:12] == h[24:28], recs(d)
     assert ask(b, U0) == [b'LU0 OK 1'], 'still on trial'
     ops = d.flash_ops
-    for _ in range(4): d.power_up(); b.run(3500); assert b'CRISPY' in d.serial.tx[-2500:]
+    for _ in range(4): d.power_up(); b.run(3500); assert b'Harder 1.1' in d.serial.tx[-2500:]
     assert d.flash_ops == ops and not d.heaters.events('on'); fine(b)
 
 if __name__ == '__main__':

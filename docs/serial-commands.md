@@ -8,7 +8,7 @@ Temperatures marked "0.1 °C" are whole numbers: `874` is 87.4 °C.
 
 | Line | When | Contents |
 |---|---|---|
-| `FauxPi …` | Start-up | Firmware version |
+| `X4L Dry Harder …` | Start-up | [Firmware version](developing.md#the-version-text) |
 | `FP` | Every 2 s, one per side | Readings |
 | `FPX` | Every 2 s | Settings and heater limit tuning |
 | `FPL` | Every 2 s, learned builds | Learned limits |

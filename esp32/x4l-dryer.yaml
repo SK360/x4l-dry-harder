@@ -56,6 +56,9 @@ external_components:
 esphome:
   name: x4l-dryer
   friendly_name: Filament Dryer
+  project:
+    name: X4L.Dry Harder
+    version: "1.0"
   on_boot:
     priority: -100
     then:
@@ -137,7 +140,7 @@ wifi:
   ssid: !secret wifi_ssid
   password: !secret wifi_password
   ap:
-    ssid: "X4L Dryer Fallback"
+    ssid: "X4L Dry Harder"
     password: !secret dryer_ap_password
 
 captive_portal:
@@ -386,8 +389,8 @@ dryer_update:
           id(l_event).publish_state(after_colon());
         } else if (line.rfind("R_Box:", 0) == 0) {
           id(r_event).publish_state(after_colon());
-        } else if (line.rfind("FauxPi", 0) == 0) {
-          id(dryer_fw).publish_state(line);          // FauxPi V8.8(b) Extra Crispy 100C +ctl+hl41+wl1
+        } else if (line.rfind("X4L Dry Harder", 0) == 0 || line.rfind("FauxPi", 0) == 0) {   // FauxPi: before the rename
+          id(dryer_fw).publish_state(line);          // X4L Dry Harder 1.0
         } else if (line.rfind("Software version:", 0) == 0) {
           id(dryer_fw).publish_state(after_colon()); // factory / older builds
         }

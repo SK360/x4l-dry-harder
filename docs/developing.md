@@ -55,7 +55,29 @@ If you add a hook or use more flash, also update `base/undo.py`. Otherwise `back
 
 The start-up text at `0x08004904` is also replaced, with the instruction at `0x08004602` that points to it. The learned limits are a 20-byte record with a CRC at `0x0801E800`. [Wireless updates](wireless-updates.md#how-it-stays-safe) has the whole flash layout.
 
-The start-up text still begins with `FauxPi V8.8(b)`, and the ESP32 looks for that. Changing it means changing `dryer_control.py`, `update_command.py`, `make_update.py`, `updater_core.cpp`, `x4l-dryer.yaml` and their tests together. When you change `update_command.c`, raise `TAG` in `update_command.py`. The text has one spare byte.
+## The version text
+
+The dryer prints this at start-up, and Home Assistant shows it as "Dryer firmware":
+
+```
+X4L Dry Harder 1.0
+```
+
+- The ESP32 takes the name as "the dryer just started".
+- Raise `VERSION` in `dryer_control.py` for every firmware you give to anyone.
+- A build with a lower maximum shows it: `X4L Dry Harder 1.0 90C`.
+
+What is in the build follows after the end of the text, where it is never printed. You can find it in the firmware file:
+
+| Build tag | Meaning |
+|---|---|
+| `+stat` `+ctl` | Status output, serial commands |
+| `+hl41` | Learned heater limit, and its revision. `+hl32` is the limit you set yourself. The flashing tool looks for `+hl4` to know that learned limits must be kept |
+| `+wl1` | Update command, and its revision (`TAG` in `update_command.py`). Raise it when `update_command.c` changes |
+
+If you change the name, change it in `dryer_control.py`, `make_update.py`, `updater_core.cpp` and `x4l-dryer.yaml` together.
+
+Before 22 December 2026 it began with `FauxPi V8.8(b)`. The ESP32 still accepts that, so an older dryer can be updated over Wi-Fi. The short codes `FP`, `FPUP` and `.fpup` also date from then. They stay, because the updater already in a dryer can't be changed over Wi-Fi.
 
 ## Check your build
 
@@ -66,7 +88,7 @@ These cover only our code, so they match on any dryer with a 100 °C build. Hash
 | Status output | `0x7C00`–`0x7D80` | `816ebb59c4f1f495` |
 | Serial commands, no limit | `0x8000`–`0x88A0` | `519ee1d3ca0aeffb` |
 | Serial commands with learned limit | `0x8000`–`0x9A70` | `4cae0e17decd7ca0` |
-| Update command | `0x9B00`–`0x9EE8` | `c697c8dbbc1ed64d` |
+| Update command | `0x9B00`–`0x9EE8` | `530b9181479a44e2` |
 | Updater | `0x18000`–`0x18D8C` | `4313ad24fa9c5b82` |
 
 The last two are compiled from C, so another clang version may give different bytes. Run their tests instead.

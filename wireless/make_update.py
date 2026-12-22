@@ -86,23 +86,9 @@ def has_update_command(img):
 
 
 def version_text(img):
-    """The boot line, shortened to 23 characters with the build tag kept."""
-    m = re.search(rb"FauxPi [ -~]*", at(img, MAIN, MAIN_END - MAIN))
-    if not m:
-        return "unnamed firmware"
-    line = m.group(0).decode()
-    if len(line) <= 23:
-        return line
-    words = line.split()
-    kit = words[1] if len(words) > 1 else ""
-    temp = next((w for w in words if re.fullmatch(r"\d+C", w)), "")
-    tags = words[-1].split("+")
-    tag = "".join("+" + t for t in tags[1:] if t not in ("stat", "ctl"))
-    for parts in (("FauxPi", kit, temp, tag), (kit, temp, tag), (temp, tag), (tag,)):
-        text = " ".join(p for p in parts if p)
-        if len(text) <= 23:
-            return text
-    return tag[-23:]
+    """The boot line, at most 23 characters."""
+    m = re.search(rb"X4L Dry Harder [ -~]*", at(img, MAIN, MAIN_END - MAIN))
+    return m.group(0).decode()[:23].strip() if m else "unnamed firmware"
 
 
 def factory_page(image_path, factory):
