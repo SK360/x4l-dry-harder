@@ -171,3 +171,11 @@ steps, then stop and ask me. Follow every rule under "Rules" in docs/developing.
 
 The task is: <describe it here>
 ```
+
+## Make a release
+
+1. Set the version in `dryer_control.py` (`VERSION`) and `x4l-dryer.yaml` (`project:`), and add it to `CHANGELOG.md`.
+2. Run all the tests, install it on a real dryer and heat each side.
+3. Tag it `v` plus the version, and publish it on GitHub with notes: what changed, whether the ESP32 goes first, whether a heater must learn again, and what hasn't been tested.
+
+**Never attach firmware or a compiled ESP32 file.** The first is Creality's code, made for one dryer. The second holds Wi-Fi passwords. GitHub adds the source zip by itself.

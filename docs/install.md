@@ -18,7 +18,7 @@ You connect the dryer's board to a computer with an ST-Link, save its factory fi
 
 ## 1. Set up the computer
 
-Download this project, open a terminal in its folder and run:
+Download the [latest release](https://github.com/SK360/x4l-dry-harder/releases/latest): under **Assets**, choose **Source code (zip)**. Unzip it somewhere you'll keep it, because your dryer's backup is saved in this folder. Open a terminal in it and run:
 
 ```bash
 python3 dryer.py setup
@@ -125,3 +125,12 @@ python3 dryer.py restore
 `backup` recognizes a dryer that runs Faux Pi or the original 90 °C mod, and rebuilds the factory firmware from it. If you have a Faux Pi `backups` folder, you can copy your dryer's `B-...` folder into ours.
 
 Don't run Faux Pi's own Flash step on this firmware. It would remove everything we add.
+
+## Move to a newer release
+
+1. Read the [release notes](https://github.com/SK360/x4l-dry-harder/releases/latest). They say whether the ESP32 must be updated first, and whether a heater must learn its limit again.
+2. Download and unzip the new release into its own folder.
+3. Copy the `backups` folder from the old folder into the new one. **It holds your factory firmware, so keep a second copy somewhere safe.**
+4. In the new folder, run `python3 dryer.py setup`.
+5. If you have the ESP32, copy the new `x4l-dryer.yaml` and `components/` into ESPHome and install them. Keep your own changes to the settings file.
+6. Install the firmware [over Wi-Fi](wireless-updates.md), or with the ST-Link and `python3 dryer.py flash`. Both keep your calibration, learned limits and settings.

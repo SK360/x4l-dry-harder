@@ -31,7 +31,7 @@ It was built on a Seeed XIAO ESP32C3 with ESPHome 2026.12.2. Another ESP32 needs
 
 ## Install
 
-[Install the dryer's firmware](install.md) first.
+[Install the dryer's firmware](install.md) first. Take the files below from the same release.
 
 1. Copy the lines from `esp32/secrets.example.yaml` into ESPHome's `secrets.yaml` and fill in your own values.
 2. Copy `x4l-dryer.yaml` and `components/`, both in `esp32/`, into the ESPHome folder.

@@ -2,6 +2,8 @@
 
 Custom firmware features for the **Creality SpacePi X4L** (Space Pi X4 Lite, model DB-06) filament dryer.
 
+**[Download the latest release](https://github.com/SK360/x4l-dry-harder/releases/latest)** · [What changed](CHANGELOG.md)
+
 It dries hotter, reads the temperature more accurately, and stops the heaters from silently cutting out. You can also run it from Home Assistant.
 
 **This is development work, tested on one dryer.** It changes the firmware of a mains-powered heater and voids the warranty. Use it at your own risk, and stay nearby for the first runs.
@@ -36,7 +38,9 @@ The higher temperatures, presets, Always On and on-screen calibration come from 
 
 You need the dryer, an ST-Link V2, four jumper wires, a multimeter and a computer with Python. Home Assistant and wireless updates also need an ESP32-C3 and [a few parts](docs/home-assistant.md#parts).
 
-**Follow the [install guide](docs/install.md).** It covers opening the dryer, wiring and safety. In short:
+**[Download the latest release](https://github.com/SK360/x4l-dry-harder/releases/latest)**: under **Assets**, choose **Source code (zip)**, and unzip it. Use a release, not the green **Code** button, which can hold unfinished work.
+
+Then **follow the [install guide](docs/install.md).** It covers opening the dryer, wiring and safety. In short:
 
 ```bash
 python3 dryer.py setup      # once
@@ -45,7 +49,7 @@ python3 dryer.py backup     # save the factory firmware
 python3 dryer.py flash      # build and install
 ```
 
-`python3 dryer.py restore` puts the factory firmware back.
+`python3 dryer.py restore` puts the factory firmware back. Already installed? See [Move to a newer release](docs/install.md#move-to-a-newer-release).
 
 No firmware is included. Yours is made from your own dryer's backup, and it is still Creality's firmware with our changes on top.
 

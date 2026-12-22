@@ -1,10 +1,12 @@
 # Wireless updates
 
-**Experimental.** Two updates have worked on a real dryer, 77 seconds each. Recovery from a failed update has only been tested in the emulator, so keep an ST-Link ready.
+**Experimental.** Three updates have worked on a real dryer, about 77 seconds each. Recovery from a failed update has only been tested in the emulator, so keep an ST-Link ready.
 
 New firmware goes to the ESP32 over Wi-Fi, then over the serial wires into the dryer. The first install of the updater needs an ST-Link. Exact formats are in [update-format.md](update-format.md).
 
 ## Make an update file
+
+Get the [new release](install.md#move-to-a-newer-release) first, with your `backups` folder in it. Then run:
 
 ```bash
 python3 dryer.py update-file
