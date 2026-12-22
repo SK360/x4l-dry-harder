@@ -88,6 +88,8 @@ They run the whole firmware in an emulator, without a dryer. Each accepts test n
 | `python tests/test_esp32.py` | ESP32 code against the real updater. Needs ESPHome installed |
 | `python tests/test_emulator.py` | The updater tests' own emulator |
 
+`python tests/draw_screens.py` redraws the screen pictures from the running firmware. Run it after changing anything on the screen.
+
 After any assembly change, also run `verify_asm.check()` in `base/` on the new code.
 
 **The emulator checks code, not real heaters.** It never showed a temperature swing that the dryer did, and an early cutout rule passed there but missed all 26 real cutouts. Confirm anything about heat on a dryer.
@@ -115,7 +117,7 @@ After any assembly change, also run `verify_asm.check()` in `base/` on the new c
 
 ## Still open
 
-- Wireless updates: holding SET at power-up, losing power during an update, and recovering from firmware that ignores the ESP32 have never been tried on a real dryer.
+- Wireless updates: holding ⚙ at power-up, losing power during an update, and recovering from firmware that ignores the ESP32 have never been tried on a real dryer.
 - The heater limit on a second dryer, with both chambers on, and at 90 or 95 °C.
 - Building the heater limit without the serial commands.
 - A cooler 5 V supply for the ESP32.

@@ -77,7 +77,7 @@ A message with a bad CRC or length is dropped silently, and the search for `A5 5
 
 **INFO, 24 bytes:** format version 1 (1), updater version (1), reason it is waiting (1), last result (1), board ID (12), first-page CRC as in the file (4), next offset wanted (4).
 
-- Waiting because: 1 asked by the main firmware, 2 SET held, 3 new firmware failed its trial, 4 no working firmware.
+- Waiting because: 1 asked by the main firmware, 2 ⚙ held, 3 new firmware failed its trial, 4 no working firmware.
 - Last result: 0 none, 1 installed and on trial, 2 passed its trial, 3 failed its trial.
 
 **NAK reasons:** 1 wrong order (BEGIN first, or not finished), 2 bad header (including a length that is 0 or not a multiple of 4, and version text without a final zero), 3 other board, 4 too long, 5 first page differs, 6 wrong offset, 7 flash write failed, 8 CRC mismatch, 9 unknown type.
@@ -134,7 +134,7 @@ Two pages, `0x0801D800` and `0x0801E000`. 128 entries of 16 bytes each.
 1. Both heater outputs (PA9, PA10) driven low.
 2. Read and clear the RAM request.
 3. **Install pending:** check the holding area, then record "install pending" again, whole (an entry cut short while being written can read as good once and bad later), and install from the beginning. The rest of the main firmware's space, up to `0x0800BFFF`, is left blank. If the holding area is damaged, wait for the ESP32 with reason 4.
-4. Update requested: wait, reason 1. SET held for the first second after the start: wait, reason 2.
+4. Update requested: wait, reason 1. ⚙ held for the first second after the start: wait, reason 2.
 5. On trial with 3 starts already: wait 60 s, reason 3, then start the firmware anyway.
 6. On trial: add the next start entry (if it can't be written, wait as in step 5, so a trial can never go on uncounted), start the watchdog (8 s; the firmware then sets its own 3 s), start the firmware. The watchdog also runs for a start after a failed trial.
 7. Otherwise start the firmware, with the chip as it is after a restart, except that PA9 and PA10 are still held low.

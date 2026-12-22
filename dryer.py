@@ -203,7 +203,7 @@ def cmd_flash(a):
     ok = done(folder, label, lambda: flasher.write(img, label))
     if ok:
         print("\n  [OK] Installed. Remove the ST-Link and its wires, count your pins, and close the case\n"
-              "       before you plug the dryer in. Then teach it each heater's limit: docs/heater-limit.md")
+              "       before you plug the dryer in. Then calibrate it: see README.md")
 
 
 def cmd_restore(_a):

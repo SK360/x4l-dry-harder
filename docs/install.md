@@ -96,8 +96,10 @@ If you're adding an ESP32, fit it before you close the case: see [Home Assistant
 
 ## 6. First runs
 
-1. **Teach it each heater's limit:** [Heater limit](heater-limit.md#use-it). Until then it runs with no limit, like before.
-2. **Check the temperature.** The starting calibration was measured on another dryer, so yours can be a few degrees off: [Using the dryer](using.md#calibrate-the-temperature).
+1. **Match the temperature** to a thermometer, because yours can be a few degrees off.
+2. **Teach it each heater's limit.** Until then it runs with no limit.
+
+   Both are in [Calibrate your dryer](../README.md#calibrate-your-dryer), with pictures.
 3. **Stay nearby.** Unplug the dryer if you smell burning, see any warping or get an E code.
 
 ## Go back to the factory firmware

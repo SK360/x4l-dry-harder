@@ -53,12 +53,12 @@ A build that needs a different first page can't be sent wirelessly. `make_update
 | The update failed and the dryer runs | The old firmware is still there. Read the message and send the file again |
 | The new firmware misbehaves | Send an earlier `.fpup` |
 | The new firmware won't start, or never passes its trial | After 3 starts, the updater waits 60 seconds at each power-up. Open `/dryer` and send a file |
-| You want the updater by hand | Hold SET for the first full second of power-up. **Not tried on a real dryer** |
+| You want the updater by hand | Hold **⚙** for the first full second of power-up. **Not tried on a real dryer** |
 | Nothing works | Unplug the dryer, then run `python3 dryer.py flash` with the ST-Link |
 
 ## Still to test on a real dryer
 
-- Holding SET at power-up
+- Holding **⚙** at power-up
 - Losing power while sending, and while installing
 - Recovering from firmware that ignores the ESP32
 

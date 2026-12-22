@@ -14,9 +14,9 @@ The factory firmware aims the heater at the setting + 30 °C while warming up. A
 
 No ESP32 is needed. The same choices are buttons in [Home Assistant](home-assistant.md).
 
-1. Hold **UP** and **DOWN** for about 2 seconds, until CAL blinks.
-2. Press **SET** three times. (Twice is the [temperature calibration](using.md#calibrate-the-temperature).)
-3. Pick with **UP** and **DOWN**, then press **SET**. The chamber key, or 10 seconds without a key, leaves.
+1. Hold **▲** and **▼** for about 2 seconds, until CAL blinks.
+2. Press **⚙** three times. (Twice is the [temperature calibration](../README.md#1-match-the-temperature).)
+3. Pick with **▲** and **▼**, then press **⚙**. **L/R**, or 10 seconds without a key, leaves.
 
 | Choice | What happens | Result |
 |---|---|---|
