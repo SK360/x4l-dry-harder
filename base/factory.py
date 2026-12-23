@@ -21,7 +21,7 @@ SIZE = 128 * 1024
 # Checksums of the known factory firmware (Space Pi X4 Lite, 75 C version).
 STOCK_SHA = "eaf47944c9102b2e1ff658e3824a0d5f3b94e74d69927b4cb3a9d7d6a2aff69e"     # whole 128 KB
 FACTORY_CODE_SHA = "14ea7ea1d1ebf34789138bc4e2ec97086e5fe9a3cfba64bc360034b4a4ad027d"  # code areas
-BASE_CODE_SHA = "b1b3ba4ac3f5599e838ea34c4eea4bcf96f3d3ad47fa15f85fc6ba8468235a9f"      # after PATCHES
+BASE_CODE_SHA = "fb5c307fe56010dd7fbcd7d0b0e76064850c4eb0187d580a43f986898410a086"      # after PATCHES
 
 # Areas that hold data, not program code, so they may differ between units:
 #  - 0x1DDD0-0x1DDF3: 36 bytes nothing in the code points to
@@ -60,12 +60,15 @@ PATCHES = {
     # Heater-fault (E2 "PTC fault") threshold 45.0 -> 35.0 C
     0x2E5E: (0xE1, 0xAF, ()),        # cmp.w r1,#450 -> #350 (C x 10)
     # Filament presets (temperature only). Table at 0x69CE, 9 entries of
-    # 7 bytes: 6 display segments + temperature (C). Curated from manufacturer data.
+    # 7 bytes: 6 display segments + temperature (C). Chosen from manufacturers' drying figures.
+    # The third value is what version 1.0 and Faux Pi used, so those dryers are still recognized.
     0x69DB: (0x4B, 0x46, ()),        # ABS   75 -> 70 C
-    0x69E2: (0x41, 0x3C, ()),        # PETG  65 -> 60 C
-    0x6A05: (0x4B, 0x55, ()),        # PA-CF 75 -> 85 C
-    0x6A0C: (0x3C, 0x41, ()),        # TPU   60 -> 65 C
-    #       PLA 50, PET 75, PC 75, ASA 75, PA 75: unchanged (already match)
+    0x69E2: (0x41, 0x41, (0x3C,)),   # PETG  65, as the factory (1.0 used 60)
+    0x69F0: (0x4B, 0x50, ()),        # PC    75 -> 80 C
+    0x69FE: (0x4B, 0x55, ()),        # PA    75 -> 85 C
+    0x6A05: (0x4B, 0x5A, (0x55,)),   # PA-CF 75 -> 90 C
+    0x6A0C: (0x3C, 0x46, (0x41,)),   # TPU   60 -> 70 C
+    #       PLA 50, PET 75, ASA 75: unchanged
     # Kept at factory (older mods changed these right-chamber-only bytes)
     0x0FA7: (0xD0, 0xD0, (0xE0,)),   # beq (factory) / b  (older mods)
     0x14EC: (0xFD, 0xFD, (0x3D, 0x20)),

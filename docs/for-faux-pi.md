@@ -38,11 +38,11 @@ These steps gave exactly the same image as our own build. Run them in your kit's
 
    ```bash
    X=../x4l-dry-harder
-   cp $X/firmware/dryer_status.py $X/firmware/dryer_control.py tools/
+   cp $X/firmware/dryer_status.py $X/firmware/dryer_control.py $X/firmware/preset_hours.py $X/firmware/fan_fix.py tools/
    cp $X/base/compiled.py $X/base/compiled.json $X/base/oscal_build.py tools/
    ```
 
-3. In `tools/dryer_status.py` and `tools/dryer_control.py`, delete the lines that start with `sys.path.insert` and `import build`. They only find our folders.
+3. In those files in `tools/`, delete the lines that start with `sys.path.insert` and `import build`. They only find our folders.
 4. After your Flash step sets the maximum temperature, add the parts you want:
 
    ```python
@@ -95,7 +95,7 @@ If you add a hook or use more flash, update `OUR_SITES` and `OUR_SPACE` in `dry_
 
 - **What it does:** changes settings and starts or stops drying from J26.
 - **How it was made:** [Serial commands](how-it-was-made.md#serial-commands)
-- **Files:** `firmware/dryer_control.py`. [Commands](serial-commands.md)
+- **Files:** `firmware/dryer_control.py`, `firmware/preset_hours.py` and `firmware/fan_fix.py`. [Commands](serial-commands.md)
 - **Watch out for:** it can switch a heater on without anyone at the dryer. The firmware's own limits and fault checks still apply.
 
 ### Learned heater limit
@@ -120,7 +120,7 @@ If your heaters never cut out, learning ends with `nonE`, no limit is set and th
 
 - Your known issues say E1 stops only the affected chamber. In the firmware it stops both.
 - Setup refuses Python 3.14. pyOCD installs and starts there, but we haven't flashed with it.
-- We also found [faults in the factory firmware](findings.md#faults-in-the-factory-firmware) that neither project fixes. The one to know: restarting within about 5 seconds of a stop can leave the heater on with the fan off.
+- We also found [faults in the factory firmware](findings.md#faults-in-the-factory-firmware). The one to know: restarting within about 5 seconds of a stop can leave the heater on with the fan off. `firmware/fan_fix.py` fixes it, and comes with the serial commands. The others aren't fixed in either project.
 
 ## Your own rules
 

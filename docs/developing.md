@@ -28,7 +28,7 @@ Everything is a patch on the factory firmware: a few redirected branches, plus n
 |---|---|---|
 | `base` | Up to 100 °C, on-screen calibration and Always On, from Faux Pi | `base/` |
 | `status` | Status lines | `firmware/dryer_status.py` |
-| `commands` | Serial commands | `firmware/dryer_control.py` |
+| `commands` | Serial commands, hours for the presets, and the [fan fix](findings.md#faults-in-the-factory-firmware) | `firmware/dryer_control.py`, `firmware/preset_hours.py`, `firmware/fan_fix.py` |
 | `limit` | A heater limit you set yourself | same file |
 | `learned` | A heater limit the dryer learns | same file |
 | `full` | The update command and the updater | `wireless/` |
@@ -55,9 +55,11 @@ If you add a hook or use more flash, also update `base/undo.py`. Otherwise `back
 | Part | Hooks | Code | RAM |
 |---|---|---|---|
 | Status output | `0x08004726` | `0x08007C00`–`7D7F` | `0x20001A10` |
+| Preset hours | `0x080049EC`, `0x08004A46` | `0x08007D80`–`7DF8` | |
 | Serial commands | `0x08004752`, `0x08005B94`, `0x08004DE4` | From `0x08008000` | `0x20001A20`–`1B5F` |
 | Heater limit | `0x08000D88`, `0x08000E1C` | Same block | `0x20001B60` |
 | Learned limit | `0x080076D8` | Same block, to `0x08009655`; strings to `0x08009A6F` | `0x20001BA0`–`1CDF` |
+| Fan fix | `0x08004722` | `0x08009A80`–`9AAC` | |
 | Update command | `0x08004752`, `0x08008156`, `0x080085C0` | `0x08009B00`–`9EE4` | `0x20002000` |
 | Updater | Start address at `0x08000004` | `0x08018000`–`8D8B` | |
 
@@ -68,12 +70,12 @@ The start-up text at `0x08004904` is also replaced, with the instruction at `0x0
 The dryer prints this at start-up, and Home Assistant shows it as "Dryer firmware":
 
 ```
-X4L Dry Harder 1.0
+X4L Dry Harder 1.1
 ```
 
 - The ESP32 takes the name as "the dryer just started".
 - Raise `VERSION` in `dryer_control.py` for every firmware you give to anyone.
-- A build with a lower maximum shows it: `X4L Dry Harder 1.0 90C`.
+- A build with a lower maximum shows it: `X4L Dry Harder 1.1 90C`.
 
 What is in the build follows after the end of the text, where it is never printed. You can find it in the firmware file:
 
@@ -94,8 +96,10 @@ These cover only our code, so they match on any dryer with a 100 °C build. Hash
 | Part | Offsets | SHA-256 starts |
 |---|---|---|
 | Status output | `0x7C00`–`0x7D80` | `816ebb59c4f1f495` |
+| Preset hours | `0x7D80`–`0x7E00` | `41ebe189f609c7bf` |
 | Serial commands, no limit | `0x8000`–`0x88A0` | `519ee1d3ca0aeffb` |
 | Serial commands with learned limit | `0x8000`–`0x9A70` | `4cae0e17decd7ca0` |
+| Fan fix | `0x9A80`–`0x9AC0` | `23236284447770a3` |
 | Update command | `0x9B00`–`0x9EE8` | `530b9181479a44e2` |
 | Updater | `0x18000`–`0x18D8C` | `4313ad24fa9c5b82` |
 
@@ -113,6 +117,7 @@ They run the whole firmware in an emulator, without a dryer. Each accepts test n
 | `python tests/test_alwayson.py`, `test_concurrent.py` | Always On, and both chambers at once |
 | `python tests/test_status.py` | Status output |
 | `python tests/test_commands.py` | Serial commands |
+| `python tests/test_fan.py` | A restarted chamber keeps its fan |
 | `python tests/test_heater_limit.py` | Heater limit |
 | `python tests/test_model.py` | The plain Python version of the heater limit against the real code. 15 seconds |
 | `python tests/test_learn.py` | Learned limit, including 26 cutouts recorded on a real dryer. The slowest |

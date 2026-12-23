@@ -107,7 +107,8 @@ class Person:
 name = lambda text: (lambda f: ''.join({0x9A: 'C', 0xEE: 'A', 0x1A: 'L', 0x9E: 'E', 0x06: 'r', 0x26: 'n', 0x6E: 'H', 0x16: 'c'}.get(x & 0xFE, ' ') for x in f[14:19]).startswith(text))
 
 def calibrate():
-    p = Person(55.4, 12); p.tap('set', 3); p.tap('down'); p.wait(16000)              # PETG
+    p = Person(55.4, 12); p.tap('set', 3); p.tap('down'); p.wait(16000)              # PETG, 65 C
+    p.tap('set'); p.tap('down', 5); p.wait(16000)                                    # down to 60 C
     p.hold('chamber', ms=1300); p.wait(6000)
     yield 'calibrate-1', 'Left chamber steady at 60 °C', p.see()[0], None, ()
     p.hold('up', 'down', ms=2000)
@@ -128,7 +129,7 @@ def limit_menu():
 dashes = lambda f: time_glyph(f, 0) == time_glyph(f, 1) == 0x04          # --:On:--
 
 def always_on():
-    p = Person(43, 14); p.tap('set', 3); p.tap('up', 1); p.wait(16000); p.tap('set', 2); p.tap('down', 9)          # 4 h down past 0
+    p = Person(43, 14); p.tap('set', 3); p.tap('up', 1); p.wait(16000); p.tap('set', 2); p.tap('down', 17)         # 8 h down past 0
     f, g = p.see(dashes); assert dashes(f), 'Always On not reached'
     yield 'always-on', 'Always On: the time shows --:On:--', f, g, ('down',)
 

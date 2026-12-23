@@ -8,14 +8,19 @@ The maximum can also be 90 or 95 °C: `python3 dryer.py flash --max 90`. The hea
 
 ## Presets
 
-A preset sets the temperature. Change it afterwards as usual.
+A preset sets the temperature and the drying time. Change either afterwards as usual. Pick the material first, because it replaces the time you had set.
 
 | | PLA | ABS | PETG | PET | PC | ASA | PA | PA-CF | TPU |
 |---|---|---|---|---|---|---|---|---|---|
 | Factory | 50 | 75 | 65 | 75 | 75 | 75 | 75 | 75 | 60 |
-| Now, °C | 50 | **70** | **60** | 75 | 75 | 75 | 75 | **85** | **65** |
+| Now, °C | 50 | **70** | 65 | 75 | **80** | 75 | **85** | **90** | **70** |
+| Now, hours | 8 | 8 | 8 | 12 | 8 | 8 | 12 | 12 | 8 |
 
-If the filament's own label says something else, follow the label.
+- **While a chamber is drying,** a preset changes only its temperature. The time left and Always On stay.
+- **When it isn't drying,** a preset also ends Always On.
+- **Only a change counts.** Choosing the material that is already chosen changes nothing.
+
+These come from filament makers' published figures, which vary. If the filament's own label says something else, follow the label. Some nylon, PA-CF and PET-CF filaments ask for 100 °C, usually for about 8 hours. Some flexible TPU asks for only 50 to 60 °C.
 
 ## Always On
 

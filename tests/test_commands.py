@@ -179,6 +179,44 @@ def t_material():
     return [f"material: L PETG (3) / R TPU (9) identical to the panel, settings {a.setting(0)} / {a.setting(1)} C; "
             f"0 and 10 refused; FPX line reports mat=3,9"]
 
+def t_preset_hours():
+    """Every preset's hours, from the panel and by command; drying and Always On; nothing else changes."""
+    import preset_hours as ph
+    half = [int(h * 2) for h in ph.HOURS]
+    a, b = Rig(), Rig()
+    for c, other in ((0, 1), (1, 0)):
+        first = a.d.u8(uc.REC + 4 + 5 * c)                    # the backup's own material: once round, back to it
+        for i in [(first + k) % 9 + 1 for k in range(9)]:
+            keep = [(r.cnt(other), r.d.u8(uc.REC + 5 + 5 * other), r.setting(other)) for r in (a, b)]
+            ok(a.cmd('LR'[c], 'M', i) == ('OK', i), i)
+            b.select(c); b.press('set'); b.press('set'); b.press('set'); b.press('down', hold=60, gap=160); b.run(6000)
+            for r in (a, b):
+                ok(r.d.u8(uc.REC + 4 + 5 * c) == i and r.d.u8(uc.REC + 5 + 5 * c) == half[i - 1] and
+                   r.cnt(c) == half[i - 1] * 1800, (c, i, r.cnt(c)))
+            ok(keep == [(r.cnt(other), r.d.u8(uc.REC + 5 + 5 * other), r.setting(other)) for r in (a, b)], "other side changed")
+            same(a, b, f"preset {i}")
+        ok(a.flash_rec()[5 + 5 * c] == half[first - 1], "hours not saved")
+    # the time can still be changed afterwards, and a start uses it
+    ok(a.cmd('L', 'M', 7) == ('OK', 7) and a.cmd('L', 'H', 9) == ('OK', 9) and a.cnt(0) == 9 * 1800, a.cnt(0))
+    # while drying: temperature only, by command and on the panel
+    ok(a.cmd('L', 'S', 1) == ('OK', 1), "start"); a.run(5000); t = a.cnt(0)
+    ok(a.cmd('L', 'M', 8) == ('OK', 8), "M while drying"); a.run(1000)
+    ok(t - 4 <= a.cnt(0) < t and a.d.u8(uc.REC + 5) == 9 and a.setting(0) == 90 and a.d.u8(uc.RUN) == 90, (t, a.cnt(0), a.setting(0)))
+    a.set_material(0, 2)
+    ok(t - 40 <= a.cnt(0) < t and a.d.u8(uc.REC + 5) == 9 and a.d.u8(uc.RUN) == a.setting(0) == 70, (t, a.cnt(0)))
+    # Always On: ends when not drying, stays while drying
+    ok(a.cmd('R', 'A', 1) == ('OK', 1) and a.ao(1) == 1, "Always On")
+    ok(a.cmd('R', 'M', 4) == ('OK', 4) and a.ao(1) == 0 and a.cnt(1) == 12 * 3600, (a.ao(1), a.cnt(1)))
+    a.run(1000); ok(a.cnt(1) == 12 * 3600, "Always On came back")
+    ok(a.cmd('R', 'A', 1) == ('OK', 1) and a.cmd('R', 'S', 1) == ('OK', 1), "start Always On"); a.run(3000)
+    ok(a.cmd('R', 'M', 3) == ('OK', 3) and a.ao(1) == 1 and a.setting(1) == 65, (a.ao(1), a.setting(1)))
+    a.run(1000); ok(a.cnt(1) == 172800, a.cnt(1))
+    # Fahrenheit
+    f = Rig(); f.d.mu.mem_write(uc.REC, bytes([1])); ok(f.cmd('L', 'M', 8) == ('OK', 8) and f.cnt(0) == 12 * 3600, f.cnt(0))
+    ok(f.d.u8(uc.REC + 3) == 194, f.d.u8(uc.REC + 3))
+    return ["preset hours: " + ", ".join(f"{h} h" for h in ph.HOURS) + "; same from the panel and by command, saved, one side only; "
+            "while drying only the temperature changes; ends Always On unless drying"]
+
 def t_startstop():
     a, b = Rig(), Rig()
     for r in (a, b): r.set_temp(0, 80)

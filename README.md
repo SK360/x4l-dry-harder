@@ -20,7 +20,7 @@ It dries hotter, reads the temperature more accurately, and stops the heaters fr
 | **Calibration** | None. Both chambers share one fixed formula | [You calibrate each chamber](#calibrate-your-dryer) on the dryer's own screen |
 | **Heater cutouts** | Nothing prevents or reports them | [Learns each heater's limit](#2-teach-it-each-heaters-limit) and stays just below it |
 | **Drying time** | Up to 48 hours | Up to 48 hours, or [Always On](docs/using.md#always-on) |
-| **Presets** | ABS 75, PETG 65, PA-CF 75, TPU 60 °C | ABS 70, PETG 60, PA-CF 85, TPU 65 °C. The other five are the same |
+| **Presets** | ABS, PC, PA and PA-CF 75, TPU 60 °C | ABS 70, PC 80, PA 85, PA-CF 90, TPU 70 °C. The other four are the same. They also [set the hours](docs/using.md#presets) |
 | **Home Assistant** | No | [Yes](docs/home-assistant.md), with a small ESP32 you fit inside |
 | **Updates** | | [Over Wi-Fi](docs/wireless-updates.md), **experimental**. Needs the ESP32 |
 

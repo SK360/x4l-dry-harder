@@ -14,11 +14,11 @@ Faux Pi's guides say its developer's dryer has not tripped in over 120 hours at 
 
 ## Faults in the factory firmware
 
-**We fixed none of these.** We found them by reading the firmware. Only the first was also reproduced in the emulator.
+We found these by reading the firmware. **We fixed only the first**, in 1.1. It is also the only one reproduced in the emulator, on both sides.
 
 | Behavior | Effect |
 |---|---|
-| Restarting within about 5 seconds of a stop leaves the fan off with the heater on (the countdown at `0x0800144E` isn't cancelled) | Heat without airflow. **Wait 10 seconds before restarting** |
+| Restarting within about 5 seconds of a stop leaves the fan off with the heater on (the countdown at `0x0800144E` isn't cancelled) | Heat without airflow. **On firmware older than 1.1, wait 10 seconds before restarting** |
 | The fan is never checked | A dead fan isn't reported |
 | An air sensor reply with a bad checksum is ignored | The heater keeps using the last good temperature |
 | One missed sensor reply raises E4 | Both chambers stop and don't resume |

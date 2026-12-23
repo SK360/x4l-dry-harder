@@ -8,12 +8,14 @@ see that build underneath. Use these on copies in memory: undoing also blanks th
 OUR_SITES = {
     0x0D88: "03490246", 0x0E1C: "03490246",   # heater output, left / right
     0x4602: "c3a0",                           # pointer to the boot line
+    0x4722: "fcf745fd",                       # 1 s tick: fan countdown
     0x4726: "fff793fc", 0x4752: "02f0d9fd",   # 1 s and 100 ms ticks
     0x4DE4: "002804bf", 0x5B94: "2de9f04f",   # settings save, key scan
+    0x49EC: "00f0faf9", 0x4A46: "00f0cdf9",   # material screen: its save calls, right / left
     0x76D8: "fbf749bc",                       # end of the calibration's screen hook
 }
 BOOT_LINE = b"Nov 14 2025\0Software version: V%d.%d.%d, Date:%s\r\n\0"
-OUR_SPACE = ((0x7C00, 0x7D80), (0x8000, 0x1DDD0), (0x1DDF4, 0x1F000))
+OUR_SPACE = ((0x7C00, 0x7E00), (0x8000, 0x1DDD0), (0x1DDF4, 0x1F000))
 
 
 def undo_dry_harder(buf):

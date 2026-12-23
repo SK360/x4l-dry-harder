@@ -4,6 +4,7 @@ Every version so far has run on one dryer only. The version is in the [dryer's s
 
 | Date (2026) | Version | What changed |
 |---|---|---|
+| 23 December | **1.1** | Presets: PETG 65, PC 80, PA 85, PA-CF 90, TPU 70 °C. Before this: 60, 75, 75, 85, 65. Presets also set the drying time, unless the chamber is drying. A chamber restarted within 5 seconds of a stop keeps its fan; the factory firmware switched it off with the heater on. Home Assistant shows 44 entities instead of 75; [what to do](docs/home-assistant.md#coming-from-10). Run on a real dryer at 100 °C: the right side for 4 hours, before the fan fix was added, and the left side with it, more than 1.5 hours into a 4-hour run at release. No cutouts |
 | 22 December | **1.0** | Reports itself as `X4L Dry Harder 1.0` instead of `FauxPi V8.8(b) ...`. Nothing else changed. Installed over Wi-Fi |
 | 21 December | `+hl41+wl1` | Reports its version on request. Installed over Wi-Fi |
 | 21 December | `+hl41`, with updater | Wireless updates |

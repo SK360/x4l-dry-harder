@@ -56,7 +56,7 @@ The side is `L` or `R`. The checksum is the XOR of every character between `!` a
 |---|---|---|
 | `T` | 40 to the image's maximum | Temperature, °C |
 | `H` | 1 to 96 | Drying time in half hours |
-| `M` | 1 to 9 | PLA, ABS, PETG, PET, PC, ASA, PA, PA-CF, TPU |
+| `M` | 1 to 9 | PLA, ABS, PETG, PET, PC, ASA, PA, PA-CF, TPU. A change sets the [preset's temperature and time](using.md#presets), so send it before `T` and `H` |
 | `A` | 0, 1 | Always On |
 | `S` | 0, 1 | Stop, start |
 | `C` | 0, 95 to 135 | Fixed heater limit, °C. 0 = none |

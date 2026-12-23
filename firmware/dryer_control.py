@@ -62,7 +62,7 @@ HOW THE COMMANDS WORK
   T, H, A and M call the panel's own screen routines (temperature 0x08005300, time 0x08005504
   with the base's Always On wrapper, material 0x0800498C), feeding them UP/DOWN key events from
   here instead of the touch keys, with the chosen chamber selected only for that call. Every
-  limit, rounding rule and Always On rule is the panel's. The settings record is saved to flash
+  limit, rounding rule and Always On rule is the panel's. M also sets the preset's hours (preset_hours.py). The settings record is saved to flash
   once per command (the panel saves on every key press).
   S copies the panel's long-press start/stop (main loop, 0x080046A6 - 0x08004716) exactly.
   Without hl, nothing here reads or writes a heater output, a heater limit or a fault check.
@@ -81,7 +81,7 @@ Hooks (factory/base bytes -> patched):
   0x08000E1C  ldr r1, [pc, #12]; mov r2, r0  -> b.w hl_setR  (right heater output)
 Code at 0x08008000, strings at 0x08008800 (hl: 0x08009800), RAM 0x20001A20 - 0x20001B5F (hl: to 0x20001B9F).
 Also replaces the boot line (factory "Software version: V0.1.2, Date:Nov 14 2025") with
-  X4L Dry Harder 1.0
+  X4L Dry Harder 1.1
 The ESP32 knows the dryer has started by the name at the front (updater_core.cpp and x4l-dryer.yaml).
 What is in the build ("+stat+ctl+hl41") follows after the end of the text. It is never printed;
 our tools look for "+hl4" there.
@@ -93,6 +93,8 @@ import build  # noqa: E402,F401  (finds our other folders)
 import compiled
 import oscal_build as ob
 import dryer_status as us
+import fan_fix
+import preset_hours
 
 CODE  = 0x08008000
 STRS  = 0x08008800
@@ -2289,7 +2291,7 @@ VER_AT = 0x08004904
 VER_ORIG = b'Nov 14 2025\0' + b'Software version: V%d.%d.%d, Date:%s\r\n\0'
 VER_ADR = 0x08004602
 VER_ADR_ORIG, VER_ADR_NEW = bytes.fromhex('c3a0'), bytes.fromhex('c0a0')   # adr r0, 0x08004910 -> 0x08004904
-NAME, VERSION = 'X4L Dry Harder', '1.0'     # raise VERSION for every firmware you give to anyone
+NAME, VERSION = 'X4L Dry Harder', '1.1'     # raise VERSION for every firmware you give to anyone
 
 KS_PLAIN = f"""ks_orig:
     push.w {{r4, r5, r6, r7, r8, r9, r10, r11, lr}}
@@ -2432,7 +2434,7 @@ def apply(img, hl=False, limits=(0, 0), learn=False, preload=None):
         assert bytes(img[a:a + 4]) == ob.enc_branch(KIT_DH_GO, LCD_SEND, False), img[a:a + 4].hex()
         img[a:a + 4] = ob.enc_branch(KIT_DH_GO, labels['disp_ov'], False)
     set_learn(False)
-    return bytes(img)
+    return fan_fix.apply(preset_hours.apply(img))
 
 def frame(side, cmd, n):
     """The command line a controller sends, e.g. frame('L', 'T', 85) -> b'!LT85*15\\n'."""

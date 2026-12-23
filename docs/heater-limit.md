@@ -84,4 +84,4 @@ The 24 seconds matter: with 16, the rule missed all 26 recorded cutouts.
 
 ## If learning doesn't suit a heater
 
-Set the line by hand, with the command `Z` or from Home Assistant. Or install with `python3 dryer.py flash --build limit` and set a fixed limit with the command `C`. On our dryer a fixed target of 122 °C worked on the right. The left needed to rise with the air, from 114 °C below 87 °C air to 120 °C near 100 °C.
+Set the line by hand, with the command `Z` or from Home Assistant. Or install with `python3 dryer.py flash --build limit` and set a fixed limit with the command `C` or [from Home Assistant](home-assistant.md#what-you-get). On our dryer a fixed target of 122 °C worked on the right. The left needed to rise with the air, from 114 °C below 87 °C air to 120 °C near 100 °C.
