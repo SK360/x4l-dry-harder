@@ -179,7 +179,7 @@ The task is: <describe it here>
 
 ## Make a release
 
-1. Set the version in `dryer_control.py` (`VERSION`) and `x4l-dryer.yaml` (`project:`), and add it to `CHANGELOG.md`.
+1. Set the version in `dryer_control.py` (`VERSION`) and `x4l-dryer.yaml` (`project:`), and add it to `CHANGELOG.md`. If neither the dryer's firmware nor the ESP32's changed, leave both versions alone and raise only the release's last number, as in 1.1.1.
 2. Run all the tests, install it on a real dryer and heat each side.
 3. Tag it `v` plus the version, and publish it on GitHub with notes: what changed, whether the ESP32 goes first, whether a heater must learn again, and what hasn't been tested.
 

@@ -4,7 +4,8 @@ Every version so far has been tested on one dryer only. Someone else [installed 
 
 | Date (2026) | Version | What changed |
 |---|---|---|
-| 23 December | **1.1** | Presets: PETG 65, PC 80, PA 85, PA-CF 90, TPU 70 °C. Before this: 60, 75, 75, 85, 65. Presets also set the drying time, unless the chamber is drying. A chamber restarted within 5 seconds of a stop keeps its fan; the factory firmware switched it off with the heater on. Home Assistant shows 44 entities instead of 75; [what to do](docs/home-assistant.md#coming-from-10). Run on a real dryer at 100 °C: the right side for 4 hours, before the fan fix was added, and the left side with it, more than 1.5 hours into a 4-hour run at release. No cutouts |
+| 28 December | **1.1.1** | Fixes to the install tool and guides only. The dryer and ESP32 software is the same as in 1.1, and still reports 1.1. `flash` and `update-file` no longer crash on a dryer that has had Verhogladov's 90 °C mod, which leaves zeros at `0x1DDD0`. The harmless coresight warning is hidden. Clearer ESP32 setup: an API key command for Windows, and where `components` goes |
+| 23 December | **1.1** | Presets: PETG 65, PC 80, PA 85, PA-CF 90, TPU 70 °C. Before this: 60, 75, 75, 85, 65. Presets also set the drying time, unless the chamber is drying. A chamber restarted within 5 seconds of a stop keeps its fan; the factory firmware switched it off with the heater on. Home Assistant shows 44 entities instead of 75; [what to do](docs/home-assistant.md#coming-from-10). Run on a real dryer at 100 °C: the right side for 4 hours, before the fan fix was added, and the left side for 4 hours with it. No cutouts |
 | 22 December | **1.0** | Reports itself as `X4L Dry Harder 1.0` instead of `FauxPi V8.8(b) ...`. Nothing else changed. Installed over Wi-Fi |
 | 21 December | `+hl41+wl1` | Reports its version on request. Installed over Wi-Fi |
 | 21 December | `+hl41`, with updater | Wireless updates |
@@ -23,6 +24,5 @@ Every version so far has been tested on one dryer only. Someone else [installed 
 
 | Date (2026) | What changed |
 |---|---|
-| 28 December | `flash` and `update-file` no longer crash on a dryer that has had Verhogladov's 90 °C mod, which leaves zeros at `0x1DDD0`. The harmless coresight warning is hidden. Clearer ESP32 setup: an API key command for Windows, and where `components` goes |
 | 22 December | Stands alone: `dryer.py` sets up, backs up, flashes and restores without the Faux Pi kit |
 | 22 December | The ESP32 accepts the new name and the old one. Update the ESP32 before the dryer |
