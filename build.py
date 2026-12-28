@@ -29,6 +29,19 @@ def base_image(maxc):
     if maxc != 90: setmax.apply(img, maxc)
     return bytes(img)
 
+def clear_for_updates(img):
+    """Blank the 36 bytes some dryers have in the update record's page: zeros that Verhogladov's
+    90 C mod and factory image bring along. Nothing in the firmware points to
+    them, they stay in the backup, and a restore puts them back. Anything else in the updater's space stops here."""
+    import factory
+    a, b = factory.DATA_AREAS[0]
+    img = img[:a] + b'\xff' * (b - a) + img[b:]
+    used = [i for i in range(0xC000, 0x1E800) if img[i] != 0xFF]
+    if used:
+        raise SystemExit(f"  [X] The space for wireless updates isn't blank (first at {used[0]:#x}). Nothing was changed.\n"
+                         "      The firmware without wireless updates doesn't need that space:  --build learned")
+    return img
+
 def add(name, base):
     """Our parts on top of a base image (bytes)."""
     if name == 'base': return base
@@ -39,6 +52,7 @@ def add(name, base):
     img = bytes(uc.apply(status, **how))
     if name != 'full': return img
     import update_command as ac, build_updater as bu
+    img = clear_for_updates(img)
     with open(os.path.join(HERE, 'wireless', 'updater.bin'), 'rb') as f: updater = f.read()
     return bu.add_updater(ac.add_command(img), updater)
 

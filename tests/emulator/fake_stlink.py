@@ -16,8 +16,10 @@ DRYER_FAKE_SCENARIO:
             automatic step down to a slower SWD clock.
 
 It also starts a "load-svd" thread that fails with the same ParseError the
-real GigaDevice pack causes, to prove flash/pyocd_run.py hides it.
+real GigaDevice pack causes, and logs the coresight warning the real chip causes,
+to prove flash/pyocd_run.py hides both. A second warning must still show.
 """
+import logging
 import os
 import shlex
 import sys
@@ -47,6 +49,9 @@ def svd_noise():
     t = threading.Thread(target=bad, name="load-svd")
     t.start()
     t.join()
+    log = logging.getLogger("pyocd.coresight.rom_table")
+    log.warning("Invalid coresight component, cidr=0x%x", 0)
+    log.warning("Invalid coresight component, cidr=0x%x", 0x123)
 
 
 def no_chip():

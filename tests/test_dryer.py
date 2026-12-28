@@ -31,6 +31,7 @@ class Bench:
 def normal(tmp):
     b = Bench(tmp, FAC)
     assert b.run('test', typed='3.31\n3.3\n') == 0 and '[OK] Connected' in b.text, b.text
+    assert 'cidr=0x0' not in b.text and 'cidr=0x123' in b.text, "hides the wrong warnings"
     assert b.run('flash', typed='3.3\n1\n') == 1 and 'No backup of this dryer' in b.text and b.chip() == FAC, b.text
     assert b.run('backup', typed='3.3\n') == 0, b.text
     assert b.file('MY_FACTORY_BACKUP.bin') == FAC and len(b.file('board_id.bin')) == 20
@@ -49,6 +50,24 @@ def normal(tmp):
     # first backup taken from a dryer that already runs our firmware
     n = Bench(tmp, used); assert n.run('backup', typed='3.3\n') == 0, n.text
     assert factory.check(n.file('MY_FACTORY_BACKUP.bin'))[0] in ('FACTORY', 'SETTINGS') and 'already had modified' in n.text
+
+def leftover_data(tmp):
+    """Some dryers have 36 bytes of data where the update record goes, zeros after
+    Verhogladov's 90 C mod (GitHub issue 1)."""
+    chip = bytearray(FAC); chip[0x1DDD0:0x1DDF4] = bytes(range(1, 37)); chip = bytes(chip)
+    b = Bench(tmp, chip)
+    assert b.run('backup', typed='3.3\n') == 0 and b.file('MY_FACTORY_BACKUP.bin') == chip, b.text
+    assert b.run('flash', typed='3.3\n1\n') == 0 and b.chip() == FULL, b.text
+    assert b.run('update-file') == 0 and b.file('update.fpup')[:4] == b'FPUP', b.text
+    assert b.run('restore', typed='3.3\n1\n') == 0 and b.chip() == chip, b.text
+    # the way that dryer's owner got going: "learned" first, the full build later
+    assert b.run('flash', '--build', 'learned', typed='3.3\n1\n') == 0 and b.chip()[0x1DDD0:0x1DDF4] == chip[0x1DDD0:0x1DDF4], b.text
+    assert b.run('flash', typed='3.3\n1\n') == 0 and b.chip() == FULL, b.text
+    # anything else in that space: a plain message
+    img = bytearray(build.image('learned')); img[0x1D900] = 0
+    try: build.clear_for_updates(bytes(img))
+    except SystemExit as e: assert '0x1d900' in str(e) and '--build learned' in str(e)
+    else: raise AssertionError("didn't stop")
 
 def stops(tmp):
     b = Bench(tmp, FAC)
@@ -79,4 +98,4 @@ def unknown(tmp):
 
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory() as t:
-        for f in (normal, stops, unknown): f(t); print('PASS', f.__name__, flush=True)
+        for f in (normal, leftover_data, stops, unknown): f(t); print('PASS', f.__name__, flush=True)

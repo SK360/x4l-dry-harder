@@ -151,7 +151,7 @@ After any assembly change, also run `verify_asm.check()` in `base/` on the new c
 | A key press stays set until the next 100 ms tick | Clear it once used, or it acts twice |
 | The factory `printf` has no `%c` | Use `%s` |
 | `dryer_control.py` keeps the learn setting in globals | Build through `apply()`, and set `set_learn(False)` after using `True` |
-| Faux Pi says flash `0x1DDD0`–`0x1DDF3` may hold data on some dryers, and our update record uses that page | The scripts refuse if it isn't blank. Ours was |
+| Faux Pi says flash `0x1DDD0`–`0x1DDF3` may hold data on some dryers, and our update record uses that page | `build.py` blanks those 36 bytes in the `full` build and refuses anything else there. Ours were blank. [Verhogladov's 90 °C mod](https://github.com/verhogladov/creality-dryer-flasher) and its factory image write zeros there, which [crashed 1.1's `flash`](https://github.com/SK360/x4l-dry-harder/issues/1) |
 
 ## Still open
 

@@ -1,6 +1,6 @@
 # Changelog
 
-Every version so far has run on one dryer only. The version is in the [dryer's start-up text](docs/developing.md#the-version-text). Before 1.0, versions were known only by the build tags at the end of it.
+Every version so far has been tested on one dryer only. Someone else [installed 1.1](https://github.com/SK360/x4l-dry-harder/issues/1), without wireless updates, and reports that it heats at 100 °C. The version is in the [dryer's start-up text](docs/developing.md#the-version-text). Before 1.0, versions were known only by the build tags at the end of it.
 
 | Date (2026) | Version | What changed |
 |---|---|---|
@@ -23,5 +23,6 @@ Every version so far has run on one dryer only. The version is in the [dryer's s
 
 | Date (2026) | What changed |
 |---|---|
+| 28 December | `flash` and `update-file` no longer crash on a dryer that has had Verhogladov's 90 °C mod, which leaves zeros at `0x1DDD0`. The harmless coresight warning is hidden. Clearer ESP32 setup: an API key command for Windows, and where `components` goes |
 | 22 December | Stands alone: `dryer.py` sets up, backs up, flashes and restores without the Faux Pi kit |
 | 22 December | The ESP32 accepts the new name and the old one. Update the ESP32 before the dryer |

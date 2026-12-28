@@ -34,7 +34,13 @@ It was built on a Seeed XIAO ESP32C3 with ESPHome 2026.12.2. Another ESP32 needs
 [Install the dryer's firmware](install.md) first. Take the files below from the same release.
 
 1. Copy the lines from `esp32/secrets.example.yaml` into ESPHome's `secrets.yaml` and fill in your own values.
-2. Copy `x4l-dryer.yaml` and `components/`, both in `esp32/`, into the ESPHome folder.
+2. Copy `x4l-dryer.yaml` and `components/`, both in `esp32/`, into the ESPHome folder, side by side. In Home Assistant it looks like this:
+
+   ```
+   /config/esphome/secrets.yaml
+   /config/esphome/x4l-dryer.yaml
+   /config/esphome/components/dryer_update/
+   ```
 3. Compile before you install. The first time takes several minutes.
 4. Install, by USB before the ESP32 is wired in, or over Wi-Fi after that.
 5. Add the device in Home Assistant. If the temperatures show in °F, change each sensor's unit there.
